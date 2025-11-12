@@ -1,0 +1,218 @@
+package handlers
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"slog-backend/internal/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+type VehicleHandler struct {
+	DB *sql.DB
+}
+
+// GetVehicles retrieves all vehicles
+func (h *VehicleHandler) GetVehicles(c *gin.Context) {
+	status := c.Query("status")
+
+	query := `
+		SELECT id, license_plate, vehicle_type, payload_capacity, status, current_driver_id, created_at, updated_at
+		FROM vehicles
+		WHERE 1=1
+	`
+
+	args := []interface{}{}
+	argPos := 1
+
+	if status != "" {
+		query += fmt.Sprintf(" AND status = $%d", argPos)
+		args = append(args, status)
+		argPos++
+	}
+
+	query += " ORDER BY created_at DESC"
+
+	rows, err := h.DB.Query(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+	defer rows.Close()
+
+	vehicles := []models.Vehicle{}
+	for rows.Next() {
+		var vehicle models.Vehicle
+		err := rows.Scan(
+			&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
+			&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CurrentDriverID,
+			&vehicle.CreatedAt, &vehicle.UpdatedAt,
+		)
+		if err != nil {
+			continue
+		}
+		vehicles = append(vehicles, vehicle)
+	}
+
+	c.JSON(http.StatusOK, vehicles)
+}
+
+// GetVehicle retrieves a single vehicle by ID
+func (h *VehicleHandler) GetVehicle(c *gin.Context) {
+	vehicleID := c.Param("id")
+	vehicleUUID, err := uuid.Parse(vehicleID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid vehicle ID"})
+		return
+	}
+
+	var vehicle models.Vehicle
+	query := `
+		SELECT id, license_plate, vehicle_type, payload_capacity, status, current_driver_id, created_at, updated_at
+		FROM vehicles
+		WHERE id = $1
+	`
+	err = h.DB.QueryRow(query, vehicleUUID).Scan(
+		&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
+		&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CurrentDriverID,
+		&vehicle.CreatedAt, &vehicle.UpdatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Vehicle not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	c.JSON(http.StatusOK, vehicle)
+}
+
+// CreateVehicle creates a new vehicle (Admin only)
+func (h *VehicleHandler) CreateVehicle(c *gin.Context) {
+	var req models.CreateVehicleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	query := `
+		INSERT INTO vehicles (license_plate, vehicle_type, payload_capacity, status)
+		VALUES ($1, $2, $3, 'available')
+		RETURNING id, license_plate, vehicle_type, payload_capacity, status, created_at
+	`
+
+	var vehicle models.Vehicle
+	err := h.DB.QueryRow(query, req.LicensePlate, req.VehicleType, req.PayloadCapacity).Scan(
+		&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
+		&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CreatedAt,
+	)
+
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			c.JSON(http.StatusConflict, gin.H{"error": "License plate already exists"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create vehicle"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, vehicle)
+}
+
+// UpdateVehicle updates vehicle information (Admin only)
+func (h *VehicleHandler) UpdateVehicle(c *gin.Context) {
+	vehicleID := c.Param("id")
+	vehicleUUID, err := uuid.Parse(vehicleID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid vehicle ID"})
+		return
+	}
+
+	var req models.UpdateVehicleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	updates := []string{}
+	args := []interface{}{}
+	argPos := 1
+
+	if req.VehicleType != nil {
+		updates = append(updates, fmt.Sprintf("vehicle_type = $%d", argPos))
+		args = append(args, *req.VehicleType)
+		argPos++
+	}
+
+	if req.PayloadCapacity != nil {
+		updates = append(updates, fmt.Sprintf("payload_capacity = $%d", argPos))
+		args = append(args, *req.PayloadCapacity)
+		argPos++
+	}
+
+	if req.Status != nil {
+		updates = append(updates, fmt.Sprintf("status = $%d", argPos))
+		args = append(args, *req.Status)
+		argPos++
+	}
+
+	if len(updates) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "No fields to update"})
+		return
+	}
+
+	updates = append(updates, "updated_at = CURRENT_TIMESTAMP")
+	updates = append(updates, fmt.Sprintf("id = $%d", argPos))
+	args = append(args, vehicleUUID)
+
+	query := "UPDATE vehicles SET " + strings.Join(updates[:len(updates)-1], ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
+	args = args[:len(args)-1]
+	args = append(args, vehicleUUID)
+
+	result, err := h.DB.Exec(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update vehicle"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Vehicle not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Vehicle updated successfully"})
+}
+
+// DeleteVehicle deletes a vehicle (Admin only)
+func (h *VehicleHandler) DeleteVehicle(c *gin.Context) {
+	vehicleID := c.Param("id")
+	vehicleUUID, err := uuid.Parse(vehicleID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid vehicle ID"})
+		return
+	}
+
+	// Soft delete by setting status to inactive
+	query := "UPDATE vehicles SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = $1"
+	result, err := h.DB.Exec(query, vehicleUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete vehicle"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Vehicle not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Vehicle deleted successfully"})
+}
