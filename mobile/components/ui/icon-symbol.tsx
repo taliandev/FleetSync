@@ -28,7 +28,7 @@ const IOS_SYMBOL_FROM_KEY: Record<IconKey, string> = {
 
 const MATERIAL_FROM_KEY: Record<IconKey, React.ComponentProps<typeof MaterialIcons>['name']> = {
 	home: 'home',
-	trips: 'inventory',
+	trips: 'map', // use map icon for track
 	notifications: 'notifications',
 	profile: 'person',
 	map: 'map',

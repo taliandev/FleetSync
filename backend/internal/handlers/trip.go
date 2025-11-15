@@ -188,6 +188,16 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 		return
 	}
 
+	var vehicleID uuid.UUID
+	if err := h.DB.QueryRow("SELECT vehicle_id FROM trips WHERE id = $1", tripUUID).Scan(&vehicleID); err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load trip"})
+		return
+	}
+
 	var req models.UpdateTripStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -227,6 +237,13 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 	if rowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
 		return
+	}
+
+	switch req.Status {
+	case "completed", "cancelled":
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+	case "in_progress", "assigned":
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Trip status updated"})

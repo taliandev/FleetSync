@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.16:8080/api';
+const BASE_URL = 'http://192.168.1.27:8080/api';
+const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
 	token: string;
@@ -33,6 +34,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 	}
 	return (await res.json()) as T;
 }
+
+export const API_BASE_URL = BASE_URL;
+export const WS_BASE_URL = WS_URL_BASE;
 
 export const api = {
 	async login(email: string, password: string) {

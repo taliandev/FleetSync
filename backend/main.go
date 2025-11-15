@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
+	"strconv"
 
 	"slog-backend/internal/config"
 	"slog-backend/internal/database"
 	"slog-backend/internal/router"
+	"slog-backend/internal/tracking"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -27,8 +32,16 @@ func main() {
 		log.Fatal("Failed to run migrations:", err)
 	}
 
+	redisClient := newRedisClient()
+	trackingSvc := tracking.NewService(db, redisClient)
+	defer func() {
+		if err := trackingSvc.Close(); err != nil {
+			log.Printf("Warning: tracking service shutdown error: %v", err)
+		}
+	}()
+
 	// Initialize router
-	r := router.Setup(db)
+	r := router.Setup(db, trackingSvc)
 
 	// Start server
 	port := os.Getenv("PORT")
@@ -40,4 +53,30 @@ func main() {
 	if err := r.Run(":" + port); err != nil {
 		log.Fatal("Failed to start server:", err)
 	}
+}
+
+func newRedisClient() *redis.Client {
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		addr = "localhost:6379"
+	}
+	password := os.Getenv("REDIS_PASSWORD")
+	dbIndex := 0
+	if dbStr := os.Getenv("REDIS_DB"); dbStr != "" {
+		if parsed, err := strconv.Atoi(dbStr); err == nil {
+			dbIndex = parsed
+		}
+	}
+
+	client := redis.NewClient(&redis.Options{
+		Addr:     addr,
+		Password: password,
+		DB:       dbIndex,
+	})
+
+	if err := client.Ping(context.Background()).Err(); err != nil {
+		log.Fatalf("Failed to connect to redis at %s: %v", addr, err)
+	}
+
+	return client
 }

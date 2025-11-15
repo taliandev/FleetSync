@@ -1,6 +1,7 @@
 import axios from 'axios'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api'
+const WS_URL = API_URL.replace(/^http/, 'ws')
 
 const api = axios.create({
   baseURL: API_URL,
@@ -82,6 +83,11 @@ export const createGPSLocation = async (data: any) => {
 
 export const getTripLocations = async (tripId: string) => {
   const response = await api.get(`/gps/trips/${tripId}/locations`)
+  return response.data
+}
+
+export const getTripLastLocation = async (tripId: string) => {
+  const response = await api.get(`/trips/${tripId}/last-location`)
   return response.data
 }
 
@@ -205,4 +211,6 @@ export const getIncidents = async (params?: { trip_id?: string; status?: string 
 }
 
 export default api
+
+export { API_URL, WS_URL }
 

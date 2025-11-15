@@ -32,9 +32,9 @@ export default function DriverTabs() {
 				}}
 			/>
 			<Tabs.Screen
-				name="trips/index"
+				name="track/index"
 				options={{
-					title: 'Chuyến',
+					title: 'Track',
 					tabBarIcon: ({ color }) => <IconSymbol size={26} name="trips" color={color} />,
 				}}
 			/>

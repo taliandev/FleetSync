@@ -5,12 +5,13 @@ import (
 
 	"slog-backend/internal/auth"
 	"slog-backend/internal/handlers"
+	"slog-backend/internal/tracking"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
 
-func Setup(db *sql.DB) *gin.Engine {
+func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	r := gin.Default()
 
 	// CORS configuration
@@ -25,6 +26,7 @@ func Setup(db *sql.DB) *gin.Engine {
 	authHandler := &handlers.AuthHandler{DB: db}
 	tripHandler := &handlers.TripHandler{DB: db}
 	gpsHandler := &handlers.GPSHandler{DB: db}
+	trackingHandler := handlers.NewTrackingHandler(trackingSvc)
 	incidentHandler := &handlers.IncidentHandler{DB: db}
 	userHandler := &handlers.UserHandler{DB: db}
 	vehicleHandler := &handlers.VehicleHandler{DB: db}
@@ -52,6 +54,11 @@ func Setup(db *sql.DB) *gin.Engine {
 		// GPS
 		protected.POST("/gps/locations", gpsHandler.CreateGPSLocation)
 		protected.GET("/gps/trips/:trip_id/locations", gpsHandler.GetTripLocations)
+		protected.GET("/trips/:id/last-location", trackingHandler.GetLastLocation)
+
+		// Tracking WebSockets
+		protected.GET("/ws/tracking/driver", trackingHandler.DriverStream)
+		protected.GET("/ws/trips/:id/stream", trackingHandler.TripStream)
 
 		// Incidents
 		protected.POST("/incidents", incidentHandler.CreateIncident)

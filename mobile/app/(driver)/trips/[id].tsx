@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Location from 'expo-location';
-import { api } from '@/lib/api';
+import { WS_BASE_URL, api } from '@/lib/api';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
@@ -12,7 +13,8 @@ export default function TripDetailScreen() {
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const [trip, setTrip] = useState<any>(null);
 	const [sending, setSending] = useState(false);
-	const intervalRef = useRef<NodeJS.Timer | null>(null);
+	const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	const wsRef = useRef<WebSocket | null>(null);
 	const scheme = useColorScheme() ?? 'light';
 
 	const load = async () => {
@@ -23,7 +25,14 @@ export default function TripDetailScreen() {
 	useEffect(() => {
 		load();
 		return () => {
-			if (intervalRef.current) clearInterval(intervalRef.current);
+			if (intervalRef.current) {
+				clearInterval(intervalRef.current);
+				intervalRef.current = null;
+			}
+			if (wsRef.current) {
+				wsRef.current.close();
+				wsRef.current = null;
+			}
 		};
 	}, [id]);
 
@@ -33,37 +42,109 @@ export default function TripDetailScreen() {
 			Alert.alert('Yêu cầu quyền', 'Cần cấp quyền vị trí để bắt đầu chuyến.');
 			return;
 		}
+
 		await api.updateTripStatus(id!, 'in_progress');
-		setTrip({ ...trip, status: 'in_progress' });
-		setSending(true);
-		intervalRef.current = setInterval(async () => {
+		setTrip((prev: any) => (prev ? { ...prev, status: 'in_progress' } : prev));
+
+		const token = await AsyncStorage.getItem('auth_token');
+		const wsUrl = `${WS_BASE_URL}/ws/tracking/driver`;
+
+		if (wsRef.current) {
+			wsRef.current.close();
+			wsRef.current = null;
+		}
+
+		const socket =
+			token
+				? new (WebSocket as any)(wsUrl, undefined, { headers: { Authorization: `Bearer ${token}` } })
+				: new WebSocket(wsUrl);
+
+		wsRef.current = socket;
+
+		const clearTrackingInterval = () => {
+			if (intervalRef.current) {
+				clearInterval(intervalRef.current);
+				intervalRef.current = null;
+			}
+		};
+
+		const handleFailure = (message: string) => {
+			clearTrackingInterval();
+			setSending(false);
+			if (wsRef.current) {
+				wsRef.current.close();
+				wsRef.current = null;
+			}
+			Alert.alert('Lỗi', message);
+		};
+
+		const sendLocationUpdate = async () => {
+			if (!id) return;
 			try {
 				const enabled = await Location.hasServicesEnabledAsync();
 				if (!enabled) {
 					throw new Error('Current location is unavailable. Make sure that location services are enabled');
 				}
-				const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: true });
-				await api.postGpsLocation({
+				const pos = await Location.getCurrentPositionAsync({
+					accuracy: Location.Accuracy.Balanced,
+					mayShowUserSettingsDialog: true,
+				});
+
+				const payload = {
 					trip_id: id!,
 					latitude: pos.coords.latitude,
 					longitude: pos.coords.longitude,
 					speed: pos.coords.speed ?? undefined,
 					heading: pos.coords.heading ?? undefined,
 					accuracy: pos.coords.accuracy ?? undefined,
-				});
-			} catch (e: any) {
-				if (intervalRef.current) clearInterval(intervalRef.current);
-				setSending(false);
-				Alert.alert('Lỗi', e?.message || 'Không thể lấy vị trí hiện tại. Vui lòng bật GPS.');
+					timestamp: Date.now(),
+				};
+
+				if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+					wsRef.current.send(JSON.stringify(payload));
+				} else {
+					await api.postGpsLocation(payload);
+				}
+			} catch (error: any) {
+				handleFailure(error?.message || 'Không thể lấy vị trí hiện tại. Vui lòng bật GPS.');
 			}
-		}, 10000);
+		};
+
+		socket.onopen = () => {
+			setSending(true);
+			sendLocationUpdate();
+			intervalRef.current = setInterval(sendLocationUpdate, 15000);
+		};
+
+		socket.onmessage = () => {
+			// acks ignored
+		};
+
+		socket.onerror = () => {
+			handleFailure('Không thể thiết lập kết nối realtime cho chuyến đi này.');
+		};
+
+		socket.onclose = () => {
+			clearTrackingInterval();
+			setSending(false);
+			if (wsRef.current === socket) {
+				wsRef.current = null;
+			}
+		};
 	};
 
 	const stopTracking = async () => {
-		if (intervalRef.current) clearInterval(intervalRef.current);
+		if (intervalRef.current) {
+			clearInterval(intervalRef.current);
+			intervalRef.current = null;
+		}
+		if (wsRef.current) {
+			wsRef.current.close();
+			wsRef.current = null;
+		}
 		setSending(false);
 		await api.updateTripStatus(id!, 'completed');
-		setTrip({ ...trip, status: 'completed' });
+		setTrip((prev: any) => (prev ? { ...prev, status: 'completed' } : prev));
 		Alert.alert('Hoàn tất', 'Đã kết thúc chuyến đi.');
 		router.back();
 	};
@@ -99,7 +180,7 @@ export default function TripDetailScreen() {
 						<TouchableOpacity onPress={stopTracking} style={[styles.btn, { backgroundColor: '#1ED760' }]}>
 							<ThemedText style={styles.btnText}>Kết thúc chuyến</ThemedText>
 						</TouchableOpacity>
-						<ThemedText>{sending ? 'Đang gửi vị trí mỗi 10s…' : ''}</ThemedText>
+						<ThemedText>{sending ? 'Đang gửi vị trí mỗi 15s…' : ''}</ThemedText>
 					</>
 				) : null}
 			</View>
