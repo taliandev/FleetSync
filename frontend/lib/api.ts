@@ -210,6 +210,22 @@ export const getIncidents = async (params?: { trip_id?: string; status?: string 
   return response.data
 }
 
+// Notifications API
+export const getNotifications = async (params?: { unread?: boolean }) => {
+  const response = await api.get('/notifications', { params: params?.unread ? { unread: 'true' } : {} })
+  return response.data
+}
+
+export const markNotificationAsRead = async (id: string) => {
+  const response = await api.patch(`/notifications/${id}/read`)
+  return response.data
+}
+
+export const markAllNotificationsAsRead = async () => {
+  const response = await api.post('/notifications/read-all')
+  return response.data
+}
+
 export default api
 
 export { API_URL, WS_URL }

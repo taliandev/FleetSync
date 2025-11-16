@@ -25,7 +25,8 @@ export default function Home() {
         router.push('/login')
       }
     } else {
-      router.push('/login')
+      // Redirect to landing page instead of login
+      router.push('/landing')
     }
     setChecking(false)
   }, [_hasHydrated, isAuthenticated, user, router])

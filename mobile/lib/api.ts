@@ -84,6 +84,14 @@ export const api = {
 			{ method: 'GET' }
 		);
 	},
+	async getNotifications(params?: { unread?: boolean }) {
+		const query = params?.unread ? '?unread=true' : '';
+		return request<any[]>(`/notifications${query}`, { method: 'GET' });
+	},
+	async markNotificationAsRead(id: string) {
+		return request<any>(`/notifications/${id}/read`, { method: 'PATCH' });
+	},
+	async markAllNotificationsAsRead() {
+		return request<any>('/notifications/read-all', { method: 'POST' });
+	},
 };
-
-

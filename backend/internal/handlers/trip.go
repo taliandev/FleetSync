@@ -92,7 +92,7 @@ func (h *TripHandler) GetTrips(c *gin.Context) {
 	c.JSON(http.StatusOK, trips)
 }
 
-// GetTrip retrieves a single trip by ID
+// GetTrip retrieves a single trip by ID with related data
 func (h *TripHandler) GetTrip(c *gin.Context) {
 	tripID := c.Param("id")
 	tripUUID, err := uuid.Parse(tripID)
@@ -101,22 +101,40 @@ func (h *TripHandler) GetTrip(c *gin.Context) {
 		return
 	}
 
-	var trip models.Trip
 	query := `
-		SELECT id, trip_code, vehicle_id, driver_id, manager_id,
-		       origin_warehouse_id, destination_warehouse_id, status,
-		       scheduled_start_time, actual_start_time, scheduled_end_time, actual_end_time,
-		       estimated_distance, actual_distance, estimated_duration, actual_duration,
-		       notes, created_at, updated_at
-		FROM trips
-		WHERE id = $1
+		SELECT 
+			t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
+			t.origin_warehouse_id, t.destination_warehouse_id, t.status,
+			t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
+			t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
+			t.notes, t.created_at, t.updated_at,
+			v.license_plate, v.vehicle_type,
+			d.full_name as driver_name, d.phone as driver_phone,
+			ow.name as origin_name, ow.address as origin_address, ow.latitude as origin_lat, ow.longitude as origin_lng,
+			dw.name as dest_name, dw.address as dest_address, dw.latitude as dest_lat, dw.longitude as dest_lng
+		FROM trips t
+		LEFT JOIN vehicles v ON t.vehicle_id = v.id
+		LEFT JOIN users d ON t.driver_id = d.id
+		LEFT JOIN warehouses ow ON t.origin_warehouse_id = ow.id
+		LEFT JOIN warehouses dw ON t.destination_warehouse_id = dw.id
+		WHERE t.id = $1
 	`
+
+	var trip models.Trip
+	var vehiclePlate, vehicleType, driverName, driverPhone sql.NullString
+	var originName, originAddr, destName, destAddr sql.NullString
+	var originLat, originLng, destLat, destLng sql.NullFloat64
+
 	err = h.DB.QueryRow(query, tripUUID).Scan(
 		&trip.ID, &trip.TripCode, &trip.VehicleID, &trip.DriverID, &trip.ManagerID,
 		&trip.OriginWarehouseID, &trip.DestinationWarehouseID, &trip.Status,
 		&trip.ScheduledStartTime, &trip.ActualStartTime, &trip.ScheduledEndTime, &trip.ActualEndTime,
 		&trip.EstimatedDistance, &trip.ActualDistance, &trip.EstimatedDuration, &trip.ActualDuration,
 		&trip.Notes, &trip.CreatedAt, &trip.UpdatedAt,
+		&vehiclePlate, &vehicleType,
+		&driverName, &driverPhone,
+		&originName, &originAddr, &originLat, &originLng,
+		&destName, &destAddr, &destLat, &destLng,
 	)
 
 	if err == sql.ErrNoRows {
@@ -128,7 +146,62 @@ func (h *TripHandler) GetTrip(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, trip)
+	// Build response with nested objects
+	response := map[string]interface{}{
+		"id":                       trip.ID,
+		"trip_code":                trip.TripCode,
+		"vehicle_id":               trip.VehicleID,
+		"driver_id":                trip.DriverID,
+		"manager_id":               trip.ManagerID,
+		"origin_warehouse_id":      trip.OriginWarehouseID,
+		"destination_warehouse_id": trip.DestinationWarehouseID,
+		"status":                   trip.Status,
+		"scheduled_start_time":     trip.ScheduledStartTime,
+		"actual_start_time":        trip.ActualStartTime,
+		"scheduled_end_time":       trip.ScheduledEndTime,
+		"actual_end_time":          trip.ActualEndTime,
+		"estimated_distance":       trip.EstimatedDistance,
+		"actual_distance":          trip.ActualDistance,
+		"estimated_duration":       trip.EstimatedDuration,
+		"actual_duration":          trip.ActualDuration,
+		"notes":                    trip.Notes,
+		"created_at":               trip.CreatedAt,
+		"updated_at":               trip.UpdatedAt,
+	}
+
+	if vehiclePlate.Valid {
+		response["vehicle"] = map[string]interface{}{
+			"license_plate": vehiclePlate.String,
+			"vehicle_type":  vehicleType.String,
+		}
+	}
+
+	if driverName.Valid {
+		response["driver"] = map[string]interface{}{
+			"full_name": driverName.String,
+			"phone":     driverPhone.String,
+		}
+	}
+
+	if originName.Valid {
+		response["origin_warehouse"] = map[string]interface{}{
+			"name":      originName.String,
+			"address":   originAddr.String,
+			"latitude":  originLat.Float64,
+			"longitude": originLng.Float64,
+		}
+	}
+
+	if destName.Valid {
+		response["destination_warehouse"] = map[string]interface{}{
+			"name":      destName.String,
+			"address":   destAddr.String,
+			"latitude":  destLat.Float64,
+			"longitude": destLng.Float64,
+		}
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // CreateTrip creates a new trip (Manager/Admin only)
@@ -171,6 +244,15 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	// Update vehicle status
 	_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use', current_driver_id = $1 WHERE id = $2",
 		req.DriverID, req.VehicleID)
+
+	// Send notification to driver
+	_ = CreateNotification(h.DB, req.DriverID, "trip_assigned",
+		"Chuyến mới được giao",
+		fmt.Sprintf("Bạn được giao chuyến %s. Vui lòng xác nhận.", createdCode),
+		map[string]interface{}{
+			"trip_id":   createdID.String(),
+			"trip_code": createdCode,
+		})
 
 	c.JSON(http.StatusCreated, gin.H{
 		"id":         createdID,

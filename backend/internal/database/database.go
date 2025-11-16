@@ -192,6 +192,23 @@ func RunMigrations(db *sql.DB) error {
 	DROP TRIGGER IF EXISTS update_incidents_updated_at ON incidents;
 	CREATE TRIGGER update_incidents_updated_at BEFORE UPDATE ON incidents
 		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Notifications
+	CREATE TABLE IF NOT EXISTS notifications (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id UUID NOT NULL REFERENCES users(id),
+		type VARCHAR(50) NOT NULL,
+		title VARCHAR(255) NOT NULL,
+		message TEXT NOT NULL,
+		data TEXT,
+		read BOOLEAN DEFAULT false,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		read_at TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+	CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read);
+	CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
 	`
 
 	_, err := db.Exec(migrationSQL)
