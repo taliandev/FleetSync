@@ -1,8 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import AuthGuard from '@/components/AuthGuard'
-import ManagerSidebarLayout from '@/components/ManagerSidebarLayout'
 import { getTrips, getTripLastLocation, WS_URL } from '@/lib/api'
 import dynamic from 'next/dynamic'
 
@@ -13,7 +11,6 @@ export default function ManagerDashboard() {
   const [trips, setTrips] = useState<any[]>([])
   const [activeTrips, setActiveTrips] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedTrip, setSelectedTrip] = useState<string | null>(null)
   const [authToken, setAuthToken] = useState<string | null>(null)
   const [latestLocations, setLatestLocations] = useState<Record<string, any>>({})
   const socketsRef = useRef<Record<string, WebSocket>>({})
@@ -198,11 +195,7 @@ export default function ManagerDashboard() {
                         <div
                           key={trip.id}
                           onClick={() => window.location.href = `/manager/trips/${trip.id}`}
-                          className={`p-4 border border-gray-200 dark:border-white/10 rounded-lg cursor-pointer transition-all hover:shadow-md ${
-                            selectedTrip === trip.id 
-                              ? 'bg-black/5 dark:bg-white/5 border-black dark:border-white' 
-                              : 'hover:bg-gray-50 dark:hover:bg-white/5'
-                          }`}
+                          className="p-4 border border-gray-200 dark:border-white/10 rounded-lg cursor-pointer transition-all hover:shadow-md hover:bg-gray-50 dark:hover:bg-white/5"
                         >
                           <div className="flex items-start justify-between mb-2">
                             <div className="flex-1">

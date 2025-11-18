@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { getVehicle, updateVehicle, deleteVehicle } from '@/lib/api'
+import { getVehicle, updateVehicle, deleteVehicle, getDrivers, assignDriverToVehicle, unassignDriverFromVehicle } from '@/lib/api'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
 
@@ -15,6 +15,11 @@ export default function VehicleDetailPage() {
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [showAssignModal, setShowAssignModal] = useState(false)
+  const [assignRole, setAssignRole] = useState<'primary' | 'secondary'>('primary')
+  const [availableDrivers, setAvailableDrivers] = useState<any[]>([])
+  const [selectedDriver, setSelectedDriver] = useState('')
+  const [assigning, setAssigning] = useState(false)
 
   useEffect(() => {
     loadVehicle()
@@ -28,6 +33,15 @@ export default function VehicleDetailPage() {
       error('Không thể tải thông tin xe')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadAvailableDrivers = async () => {
+    try {
+      const data = await getDrivers({ status: 'available' })
+      setAvailableDrivers(data)
+    } catch (err) {
+      console.error('Failed to load drivers:', err)
     }
   }
 
@@ -68,6 +82,49 @@ export default function VehicleDetailPage() {
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể xóa xe')
       setDeleting(false)
+    }
+  }
+
+  const handleOpenAssignModal = async (role: 'primary' | 'secondary') => {
+    setAssignRole(role)
+    await loadAvailableDrivers()
+    setShowAssignModal(true)
+  }
+
+  const handleAssignDriver = async () => {
+    if (!selectedDriver) {
+      error('Vui lòng chọn tài xế')
+      return
+    }
+
+    setAssigning(true)
+    try {
+      await assignDriverToVehicle(vehicleId, {
+        driver_id: selectedDriver,
+        role: assignRole,
+      })
+      success(`Đã phân công tài xế ${assignRole === 'primary' ? 'chính' : 'phụ'}`)
+      setShowAssignModal(false)
+      setSelectedDriver('')
+      loadVehicle()
+    } catch (err: any) {
+      error(err.response?.data?.error || 'Không thể phân công tài xế')
+    } finally {
+      setAssigning(false)
+    }
+  }
+
+  const handleUnassignDriver = async (driverId: string, driverName: string) => {
+    if (!confirm(`Bạn có chắc muốn gỡ tài xế ${driverName} khỏi xe này?`)) {
+      return
+    }
+
+    try {
+      await unassignDriverFromVehicle(vehicleId, driverId)
+      success('Đã gỡ tài xế khỏi xe')
+      loadVehicle()
+    } catch (err: any) {
+      error(err.response?.data?.error || 'Không thể gỡ tài xế')
     }
   }
 
@@ -112,11 +169,55 @@ export default function VehicleDetailPage() {
     )
   }
 
+  const primaryDriver = vehicle.drivers?.find((d: any) => d.role === 'primary')
+  const secondaryDriver = vehicle.drivers?.find((d: any) => d.role === 'secondary')
+
   return (
     <>
       {toasts.map((toast) => (
         <Toast key={toast.id} message={toast.message} type={toast.type} onClose={() => removeToast(toast.id)} />
       ))}
+
+      {/* Assign Driver Modal */}
+      {showAssignModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white dark:bg-zinc-900 rounded-xl p-6 max-w-md w-full mx-4">
+            <h3 className="text-xl font-bold text-black dark:text-white mb-4">
+              Phân công tài xế {assignRole === 'primary' ? 'chính' : 'phụ'}
+            </h3>
+            <select
+              value={selectedDriver}
+              onChange={(e) => setSelectedDriver(e.target.value)}
+              className="w-full px-4 py-3 bg-white dark:bg-black border border-gray-300 dark:border-white/10 rounded-lg text-black dark:text-white mb-4"
+            >
+              <option value="">Chọn tài xế</option>
+              {availableDrivers.map((driver) => (
+                <option key={driver.id} value={driver.id}>
+                  {driver.full_name} - {driver.phone} ({driver.license_type})
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  setShowAssignModal(false)
+                  setSelectedDriver('')
+                }}
+                className="flex-1 px-4 py-2 border border-gray-300 dark:border-white/10 rounded-lg"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={handleAssignDriver}
+                disabled={assigning}
+                className="flex-1 px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg disabled:opacity-50"
+              >
+                {assigning ? 'Đang phân công...' : 'Phân công'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-6">
         {/* Header */}
@@ -132,8 +233,7 @@ export default function VehicleDetailPage() {
               Quay lại
             </button>
             <h1 className="text-3xl font-bold text-white dark:text-white">{vehicle.license_plate}</h1>
-            <p className="text-
-gray-300 dark:text-gray-400 mt-1">{vehicle.vehicle_type}</p>
+            <p className="text-gray-300 dark:text-gray-400 mt-1">{vehicle.vehicle_type}</p>
           </div>
           <div className="flex items-center gap-3">
             {getStatusBadge(vehicle.status)}
@@ -181,28 +281,103 @@ gray-300 dark:text-gray-400 mt-1">{vehicle.vehicle_type}</p>
               </div>
             </div>
 
-            {/* Current Driver */}
-            {vehicle.current_driver && (
-              <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
-                <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  Tài xế hiện tại
-                </h2>
-                <div className="flex items-center gap-4 p-4 bg-gray-50 dark:bg-black/50 rounded-lg">
-                  <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
-                    <svg className="w-6 h-6 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                    </svg>
+            {/* Drivers Section */}
+            <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+                Tài xế được phân công
+              </h2>
+              
+              <div className="space-y-4">
+                {/* Primary Driver */}
+                <div className="border border-gray-200 dark:border-white/10 rounded-lg p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Tài xế chính</span>
+                    {!primaryDriver && (
+                      <button
+                        onClick={() => handleOpenAssignModal('primary')}
+                        className="text-sm text-blue-500 hover:text-blue-600"
+                      >
+                        + Phân công
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <p className="font-semibold text-black dark:text-white">{vehicle.current_driver.full_name}</p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">{vehicle.current_driver.phone}</p>
+                  {primaryDriver ? (
+                    <div className="flex items-center justify-between p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                      <div 
+                        className="flex items-center gap-3 flex-1 cursor-pointer"
+                        onClick={() => router.push(`/manager/drivers/${primaryDriver.id}`)}
+                      >
+                        <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
+                          <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-semibold text-black dark:text-white">{primaryDriver.full_name}</p>
+                          <p className="text-sm text-gray-600 dark:text-gray-400">{primaryDriver.phone}</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleUnassignDriver(primaryDriver.id, primaryDriver.full_name)}
+                        className="text-red-500 hover:text-red-600 p-2"
+                      >
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có tài xế chính</p>
+                  )}
+                </div>
+
+                {/* Secondary Driver */}
+                <div className="border border-gray-200 dark:border-white/10 rounded-lg p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Tài xế phụ</span>
+                    {!secondaryDriver && (
+                      <button
+                        onClick={() => handleOpenAssignModal('secondary')}
+                        className="text-sm text-blue-500 hover:text-blue-600"
+                      >
+                        + Phân công
+                      </button>
+                    )}
                   </div>
+                  {secondaryDriver ? (
+                    <div className="flex items-center justify-between p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                      <div 
+                        className="flex items-center gap-3 flex-1 cursor-pointer"
+                        onClick={() => router.push(`/manager/drivers/${secondaryDriver.id}`)}
+                      >
+                        <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
+                          <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                          </svg>
+                        </div>
+                        <div>
+                          <p className="font-semibold text-black dark:text-white">{secondaryDriver.full_name}</p>
+                          <p className="text-sm text-gray-600 dark:text-gray-400">{secondaryDriver.phone}</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleUnassignDriver(secondaryDriver.id, secondaryDriver.full_name)}
+                        className="text-red-500 hover:text-red-600 p-2"
+                      >
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có tài xế phụ</p>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Sidebar */}

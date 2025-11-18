@@ -384,6 +384,31 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 	switch req.Status {
 	case "completed", "cancelled":
 		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		
+		// Send notification to managers
+		var tripCode string
+		var driverID uuid.UUID
+		h.DB.QueryRow("SELECT trip_code, driver_id FROM trips WHERE id = $1", tripUUID).Scan(&tripCode, &driverID)
+		
+		managerRows, err := h.DB.Query("SELECT id FROM users WHERE role = 'manager'")
+		if err == nil {
+			defer managerRows.Close()
+			for managerRows.Next() {
+				var managerID uuid.UUID
+				if err := managerRows.Scan(&managerID); err == nil {
+					notifData := map[string]interface{}{
+						"trip_id": tripUUID,
+					}
+					title := "Chuyến đi hoàn thành"
+					message := fmt.Sprintf("Chuyến %s đã hoàn thành.", tripCode)
+					if req.Status == "cancelled" {
+						title = "Chuyến đi bị hủy"
+						message = fmt.Sprintf("Chuyến %s đã bị hủy.", tripCode)
+					}
+					_ = CreateNotification(h.DB, managerID, "trip", title, message, notifData)
+				}
+			}
+		}
 	case "in_progress", "assigned":
 		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
 	}

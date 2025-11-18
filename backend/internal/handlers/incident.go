@@ -77,6 +77,27 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 		return
 	}
 
+	// Send notification to all managers
+	managerRows, err := h.DB.Query("SELECT id FROM users WHERE role = 'manager'")
+	if err == nil {
+		defer managerRows.Close()
+		for managerRows.Next() {
+			var managerID uuid.UUID
+			if err := managerRows.Scan(&managerID); err == nil {
+				notifData := map[string]interface{}{
+					"incident_id":   incidentID,
+					"incident_code": incidentCode,
+					"trip_id":       req.TripID,
+				}
+				_ = CreateNotification(h.DB, managerID, "incident",
+					"Sự cố mới được báo cáo",
+					fmt.Sprintf("Sự cố %s - %s: %s", incidentCode, req.IncidentType, req.Description),
+					notifData,
+				)
+			}
+		}
+	}
+
 	c.JSON(http.StatusCreated, gin.H{
 		"id":             incidentID,
 		"incident_code":  incidentCode,

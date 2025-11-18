@@ -37,7 +37,6 @@ func Connect() (*sql.DB, error) {
 
 // RunMigrations executes SQL migration files
 func RunMigrations(db *sql.DB) error {
-	// Read migration file
 	migrationSQL := `
 	-- Users and Authentication
 	CREATE TABLE IF NOT EXISTS users (
@@ -79,14 +78,12 @@ func RunMigrations(db *sql.DB) error {
 		vehicle_type VARCHAR(50) NOT NULL,
 		payload_capacity DECIMAL(10, 2) NOT NULL,
 		status VARCHAR(20) DEFAULT 'available' CHECK (status IN ('available', 'in_use', 'maintenance', 'inactive')),
-		current_driver_id UUID REFERENCES users(id),
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_vehicles_license_plate ON vehicles(license_plate);
 	CREATE INDEX IF NOT EXISTS idx_vehicles_status ON vehicles(status);
-	CREATE INDEX IF NOT EXISTS idx_vehicles_driver ON vehicles(current_driver_id);
 
 	-- Trips
 	CREATE TABLE IF NOT EXISTS trips (
@@ -132,27 +129,6 @@ func RunMigrations(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_gps_locations_trip ON gps_locations(trip_id);
 	CREATE INDEX IF NOT EXISTS idx_gps_locations_recorded ON gps_locations(recorded_at);
 
-	-- Incidents
-	CREATE TABLE IF NOT EXISTS incidents (
-		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-		trip_id UUID NOT NULL REFERENCES trips(id),
-		driver_id UUID NOT NULL REFERENCES users(id),
-		incident_type VARCHAR(50) NOT NULL CHECK (incident_type IN ('breakdown', 'traffic_jam', 'delay', 'accident', 'other')),
-		description TEXT,
-		image_urls TEXT[],
-		latitude DECIMAL(10, 8),
-		longitude DECIMAL(11, 8),
-		status VARCHAR(20) DEFAULT 'reported' CHECK (status IN ('reported', 'acknowledged', 'resolved')),
-		resolved_by UUID REFERENCES users(id),
-		resolved_at TIMESTAMP,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);
-
-	CREATE INDEX IF NOT EXISTS idx_incidents_trip ON incidents(trip_id);
-	CREATE INDEX IF NOT EXISTS idx_incidents_driver ON incidents(driver_id);
-	CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
-
 	-- System Configuration
 	CREATE TABLE IF NOT EXISTS system_config (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -187,10 +163,6 @@ func RunMigrations(db *sql.DB) error {
 
 	DROP TRIGGER IF EXISTS update_trips_updated_at ON trips;
 	CREATE TRIGGER update_trips_updated_at BEFORE UPDATE ON trips
-		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-	DROP TRIGGER IF EXISTS update_incidents_updated_at ON incidents;
-	CREATE TRIGGER update_incidents_updated_at BEFORE UPDATE ON incidents
 		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 	-- Notifications
@@ -283,6 +255,124 @@ func RunMigrations(db *sql.DB) error {
 
 	DROP TRIGGER IF EXISTS update_incidents_updated_at ON incidents;
 	CREATE TRIGGER update_incidents_updated_at BEFORE UPDATE ON incidents
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Drivers
+	CREATE TABLE IF NOT EXISTS drivers (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		full_name VARCHAR(255) NOT NULL,
+		phone VARCHAR(20) NOT NULL UNIQUE,
+		license_number VARCHAR(50) NOT NULL UNIQUE,
+		license_type VARCHAR(10) NOT NULL,
+		status VARCHAR(20) NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'assigned', 'on_leave', 'inactive')),
+		date_of_birth DATE,
+		address TEXT,
+		emergency_contact VARCHAR(20),
+		hire_date DATE NOT NULL DEFAULT CURRENT_DATE,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Add user_id column if not exists
+	DO $$ 
+	BEGIN
+		IF NOT EXISTS (
+			SELECT 1 FROM information_schema.columns 
+			WHERE table_name = 'drivers' 
+			AND column_name = 'user_id'
+		) THEN
+			ALTER TABLE drivers ADD COLUMN user_id UUID UNIQUE REFERENCES users(id) ON DELETE SET NULL;
+		END IF;
+	END $$;
+
+	CREATE INDEX IF NOT EXISTS idx_drivers_status ON drivers(status);
+	CREATE INDEX IF NOT EXISTS idx_drivers_phone ON drivers(phone);
+	CREATE INDEX IF NOT EXISTS idx_drivers_user ON drivers(user_id);
+
+	-- Vehicle Drivers (junction table for 2 drivers per vehicle)
+	CREATE TABLE IF NOT EXISTS vehicle_drivers (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+		driver_id UUID NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+		role VARCHAR(20) NOT NULL CHECK (role IN ('primary', 'secondary')),
+		assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(vehicle_id, driver_id),
+		UNIQUE(vehicle_id, role)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_vehicle_drivers_vehicle ON vehicle_drivers(vehicle_id);
+	CREATE INDEX IF NOT EXISTS idx_vehicle_drivers_driver ON vehicle_drivers(driver_id);
+
+	-- Add trigger for drivers
+	DROP TRIGGER IF EXISTS update_drivers_updated_at ON drivers;
+	CREATE TRIGGER update_drivers_updated_at BEFORE UPDATE ON drivers
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Insert sample drivers (without user accounts)
+	INSERT INTO drivers (user_id, full_name, phone, license_number, license_type, status, date_of_birth, address, emergency_contact) 
+	VALUES
+		(NULL, 'Nguyễn Văn An', '0901234567', 'DL001234', 'C', 'available', '1985-03-15', 'Hà Nội', '0912345678'),
+		(NULL, 'Trần Văn Bình', '0902345678', 'DL002345', 'C', 'available', '1987-05-20', 'Hà Nội', '0923456789'),
+		(NULL, 'Lê Văn Cường', '0903456789', 'DL003456', 'D', 'available', '1990-07-10', 'Hải Phòng', '0934567890'),
+		(NULL, 'Phạm Văn Dũng', '0904567890', 'DL004567', 'C', 'available', '1988-09-25', 'Đà Nẵng', '0945678901'),
+		(NULL, 'Hoàng Văn Em', '0905678901', 'DL005678', 'E', 'available', '1986-11-30', 'TP.HCM', '0956789012'),
+		(NULL, 'Vũ Văn Phúc', '0906789012', 'DL006789', 'C', 'available', '1992-01-18', 'Hà Nội', '0967890123')
+	ON CONFLICT (phone) DO NOTHING;
+
+	-- Fuel Records
+	CREATE TABLE IF NOT EXISTS fuel_records (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+		driver_id UUID REFERENCES drivers(id) ON DELETE SET NULL,
+		trip_id UUID REFERENCES trips(id) ON DELETE SET NULL,
+		record_type VARCHAR(20) NOT NULL CHECK (record_type IN ('refuel', 'consumption')),
+		
+		-- Refueling info
+		fuel_amount DECIMAL(10, 2),
+		fuel_cost DECIMAL(10, 2),
+		price_per_liter DECIMAL(10, 2),
+		station_name VARCHAR(255),
+		station_location JSONB,
+		receipt_url TEXT,
+		odometer_reading DECIMAL(10, 2),
+		
+		-- Consumption info
+		distance_traveled DECIMAL(10, 2),
+		fuel_efficiency DECIMAL(10, 2),
+		
+		notes TEXT,
+		recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_vehicle ON fuel_records(vehicle_id);
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_driver ON fuel_records(driver_id);
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_trip ON fuel_records(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_type ON fuel_records(record_type);
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_date ON fuel_records(recorded_at);
+
+	-- Vehicle Fuel Status
+	CREATE TABLE IF NOT EXISTS vehicle_fuel_status (
+		vehicle_id UUID PRIMARY KEY REFERENCES vehicles(id) ON DELETE CASCADE,
+		current_fuel_level DECIMAL(10, 2) DEFAULT 0,
+		tank_capacity DECIMAL(10, 2) DEFAULT 100,
+		last_refuel_date TIMESTAMP,
+		last_odometer_reading DECIMAL(10, 2) DEFAULT 0,
+		average_fuel_efficiency DECIMAL(10, 2),
+		total_fuel_cost DECIMAL(12, 2) DEFAULT 0,
+		total_fuel_amount DECIMAL(12, 2) DEFAULT 0,
+		total_distance DECIMAL(12, 2) DEFAULT 0,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Add trigger for fuel_records
+	DROP TRIGGER IF EXISTS update_fuel_records_updated_at ON fuel_records;
+	CREATE TRIGGER update_fuel_records_updated_at BEFORE UPDATE ON fuel_records
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	DROP TRIGGER IF EXISTS update_vehicle_fuel_status_updated_at ON vehicle_fuel_status;
+	CREATE TRIGGER update_vehicle_fuel_status_updated_at BEFORE UPDATE ON vehicle_fuel_status
 		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 	`
 

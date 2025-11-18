@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getVehicles, getWarehouses, getUsers, createTrip, getRoutes } from '@/lib/api'
+import { getVehicles, getWarehouses, getDrivers, createTrip, getRoutes } from '@/lib/api'
 
 export default function CreateTripPage() {
   const router = useRouter()
@@ -55,15 +55,15 @@ export default function CreateTripPage() {
 
   const loadData = async () => {
     try {
-      const [vehiclesData, warehousesData, usersData, routesData] = await Promise.all([
+      const [vehiclesData, warehousesData, driversData, routesData] = await Promise.all([
         getVehicles({ status: 'available' }),
         getWarehouses(),
-        getUsers({ role: 'driver', status: 'active' }),
+        getDrivers({ status: 'available' }),
         getRoutes({ status: 'active' }),
       ])
       setVehicles(vehiclesData)
       setWarehouses(warehousesData)
-      setDrivers(usersData)
+      setDrivers(driversData)
       setRoutes(routesData)
     } catch (error) {
       console.error('Failed to load data:', error)
@@ -245,7 +245,7 @@ export default function CreateTripPage() {
                 <option value="">Chọn tài xế</option>
                 {drivers.map((driver) => (
                   <option key={driver.id} value={driver.id}>
-                    {driver.full_name} - {driver.phone || 'N/A'}
+                    {driver.full_name} - {driver.phone} - Bằng {driver.license_type}
                   </option>
                 ))}
               </select>

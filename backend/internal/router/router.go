@@ -31,6 +31,8 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	routeHandler := &handlers.RouteHandler{DB: db}
 	userHandler := &handlers.UserHandler{DB: db}
 	vehicleHandler := &handlers.VehicleHandler{DB: db}
+	driverHandler := &handlers.DriverHandler{DB: db}
+	fuelHandler := &handlers.FuelHandler{DB: db}
 	warehouseHandler := &handlers.WarehouseHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 
@@ -94,6 +96,23 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/vehicles", auth.RoleMiddleware("admin", "manager"), vehicleHandler.CreateVehicle)
 		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.UpdateVehicle)
 		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.DeleteVehicle)
+		protected.GET("/vehicles/:id/drivers", driverHandler.GetVehicleDrivers)
+		protected.POST("/vehicles/:id/drivers", auth.RoleMiddleware("admin", "manager"), driverHandler.AssignDriverToVehicle)
+		protected.DELETE("/vehicles/:id/drivers/:driver_id", auth.RoleMiddleware("admin", "manager"), driverHandler.UnassignDriverFromVehicle)
+
+		// Drivers (Admin and Manager)
+		protected.GET("/drivers", driverHandler.GetDrivers)
+		protected.GET("/drivers/:id", driverHandler.GetDriver)
+		protected.POST("/drivers", auth.RoleMiddleware("admin", "manager"), driverHandler.CreateDriver)
+		protected.PUT("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.UpdateDriver)
+		protected.DELETE("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.DeleteDriver)
+
+		// Fuel Management (Admin and Manager)
+		protected.GET("/fuel/records", fuelHandler.GetFuelRecords)
+		protected.POST("/fuel/refuel", auth.RoleMiddleware("admin", "manager"), fuelHandler.CreateRefuel)
+		protected.DELETE("/fuel/records/:id", auth.RoleMiddleware("admin", "manager"), fuelHandler.DeleteFuelRecord)
+		protected.GET("/fuel/statistics", fuelHandler.GetFuelStatistics)
+		protected.GET("/vehicles/:id/fuel-status", fuelHandler.GetVehicleFuelStatus)
 
 		// Warehouses (Admin and Manager)
 		protected.GET("/warehouses", warehouseHandler.GetWarehouses)

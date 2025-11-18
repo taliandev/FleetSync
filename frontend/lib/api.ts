@@ -178,6 +178,117 @@ export const deleteVehicle = async (id: string) => {
   return response.data
 }
 
+export const getVehicleDrivers = async (vehicleId: string) => {
+  const response = await api.get(`/vehicles/${vehicleId}/drivers`)
+  return response.data
+}
+
+export const assignDriverToVehicle = async (vehicleId: string, data: {
+  driver_id: string
+  role: string
+}) => {
+  const response = await api.post(`/vehicles/${vehicleId}/drivers`, data)
+  return response.data
+}
+
+export const unassignDriverFromVehicle = async (vehicleId: string, driverId: string) => {
+  const response = await api.delete(`/vehicles/${vehicleId}/drivers/${driverId}`)
+  return response.data
+}
+
+// Drivers API
+export const getDrivers = async (params?: { status?: string; license_type?: string }) => {
+  const response = await api.get('/drivers', { params })
+  return response.data
+}
+
+export const getDriver = async (id: string) => {
+  const response = await api.get(`/drivers/${id}`)
+  return response.data
+}
+
+export const createDriver = async (data: {
+  full_name: string
+  phone: string
+  license_number: string
+  license_type: string
+  date_of_birth?: string
+  address?: string
+  emergency_contact?: string
+  hire_date?: string
+}) => {
+  const response = await api.post('/drivers', data)
+  return response.data
+}
+
+export const updateDriver = async (id: string, data: {
+  full_name?: string
+  phone?: string
+  license_number?: string
+  license_type?: string
+  status?: string
+  date_of_birth?: string
+  address?: string
+  emergency_contact?: string
+}) => {
+  const response = await api.put(`/drivers/${id}`, data)
+  return response.data
+}
+
+export const deleteDriver = async (id: string) => {
+  const response = await api.delete(`/drivers/${id}`)
+  return response.data
+}
+
+// Fuel Management API
+export const getFuelRecords = async (params?: {
+  vehicle_id?: string
+  driver_id?: string
+  record_type?: string
+  start_date?: string
+  end_date?: string
+}) => {
+  const response = await api.get('/fuel/records', { params })
+  return response.data
+}
+
+export const createRefuel = async (data: {
+  vehicle_id: string
+  driver_id?: string
+  trip_id?: string
+  fuel_amount: number
+  fuel_cost: number
+  station_name?: string
+  station_location?: string
+  receipt_url?: string
+  odometer_reading: number
+  notes?: string
+  recorded_at?: string
+}) => {
+  const response = await api.post('/fuel/refuel', data)
+  return response.data
+}
+
+export const deleteFuelRecord = async (id: string) => {
+  const response = await api.delete(`/fuel/records/${id}`)
+  return response.data
+}
+
+export const getFuelStatistics = async (params?: {
+  vehicle_id?: string
+  start_date?: string
+  end_date?: string
+}) => {
+  const response = await api.get('/fuel/statistics', { params })
+  return response.data
+}
+
+export const getVehicleFuelStatus = async (vehicleId: string) => {
+  const response = await api.get(`/vehicles/${vehicleId}/fuel-status`)
+  return response.data
+}
+
+
 // Warehouses API
 export const getWarehouses = async (params?: { status?: string }) => {
   const response = await api.get('/warehouses', { params })

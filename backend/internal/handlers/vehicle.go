@@ -21,7 +21,7 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	status := c.Query("status")
 
 	query := `
-		SELECT id, license_plate, vehicle_type, payload_capacity, status, current_driver_id, created_at, updated_at
+		SELECT id, license_plate, vehicle_type, payload_capacity, status, created_at, updated_at
 		FROM vehicles
 		WHERE 1=1
 	`
@@ -49,7 +49,7 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 		var vehicle models.Vehicle
 		err := rows.Scan(
 			&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
-			&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CurrentDriverID,
+			&vehicle.PayloadCapacity, &vehicle.Status,
 			&vehicle.CreatedAt, &vehicle.UpdatedAt,
 		)
 		if err != nil {
@@ -61,7 +61,7 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	c.JSON(http.StatusOK, vehicles)
 }
 
-// GetVehicle retrieves a single vehicle by ID
+// GetVehicle retrieves a single vehicle by ID with assigned drivers
 func (h *VehicleHandler) GetVehicle(c *gin.Context) {
 	vehicleID := c.Param("id")
 	vehicleUUID, err := uuid.Parse(vehicleID)
@@ -72,13 +72,13 @@ func (h *VehicleHandler) GetVehicle(c *gin.Context) {
 
 	var vehicle models.Vehicle
 	query := `
-		SELECT id, license_plate, vehicle_type, payload_capacity, status, current_driver_id, created_at, updated_at
+		SELECT id, license_plate, vehicle_type, payload_capacity, status, created_at, updated_at
 		FROM vehicles
 		WHERE id = $1
 	`
 	err = h.DB.QueryRow(query, vehicleUUID).Scan(
 		&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
-		&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CurrentDriverID,
+		&vehicle.PayloadCapacity, &vehicle.Status,
 		&vehicle.CreatedAt, &vehicle.UpdatedAt,
 	)
 
@@ -88,6 +88,46 @@ func (h *VehicleHandler) GetVehicle(c *gin.Context) {
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	// Get assigned drivers
+	driversQuery := `
+		SELECT d.id, d.full_name, d.phone, d.license_number, vd.role
+		FROM drivers d
+		INNER JOIN vehicle_drivers vd ON d.id = vd.driver_id
+		WHERE vd.vehicle_id = $1
+		ORDER BY vd.role
+	`
+	rows, err := h.DB.Query(driversQuery, vehicleUUID)
+	if err == nil {
+		defer rows.Close()
+		type AssignedDriver struct {
+			ID            string `json:"id"`
+			FullName      string `json:"full_name"`
+			Phone         string `json:"phone"`
+			LicenseNumber string `json:"license_number"`
+			Role          string `json:"role"`
+		}
+		drivers := []AssignedDriver{}
+		for rows.Next() {
+			var driver AssignedDriver
+			if err := rows.Scan(&driver.ID, &driver.FullName, &driver.Phone, &driver.LicenseNumber, &driver.Role); err == nil {
+				drivers = append(drivers, driver)
+			}
+		}
+		
+		response := gin.H{
+			"id":               vehicle.ID,
+			"license_plate":    vehicle.LicensePlate,
+			"vehicle_type":     vehicle.VehicleType,
+			"payload_capacity": vehicle.PayloadCapacity,
+			"status":           vehicle.Status,
+			"created_at":       vehicle.CreatedAt,
+			"updated_at":       vehicle.UpdatedAt,
+			"drivers":          drivers,
+		}
+		c.JSON(http.StatusOK, response)
 		return
 	}
 
