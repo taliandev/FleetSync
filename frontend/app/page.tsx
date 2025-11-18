@@ -25,7 +25,6 @@ export default function Home() {
         router.push('/login')
       }
     } else {
-      // Redirect to landing page instead of login
       router.push('/landing')
     }
     setChecking(false)

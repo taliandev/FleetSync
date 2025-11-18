@@ -209,6 +209,81 @@ func RunMigrations(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 	CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read);
 	CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+
+	-- Routes
+	CREATE TABLE IF NOT EXISTS routes (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		route_code VARCHAR(50) UNIQUE NOT NULL,
+		name VARCHAR(255) NOT NULL,
+		origin_warehouse_id UUID REFERENCES warehouses(id),
+		destination_warehouse_id UUID REFERENCES warehouses(id),
+		waypoints JSONB DEFAULT '[]'::jsonb,
+		polyline TEXT,
+		estimated_time INTEGER,
+		distance DECIMAL(10,2),
+		status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'archived')),
+		route_type VARCHAR(20) DEFAULT 'base' CHECK (route_type IN ('base', 'alternate')),
+		base_route_id UUID REFERENCES routes(id),
+		notes TEXT,
+		created_by UUID REFERENCES users(id),
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_routes_origin ON routes(origin_warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_routes_destination ON routes(destination_warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_routes_status ON routes(status);
+	CREATE INDEX IF NOT EXISTS idx_routes_type ON routes(route_type);
+	CREATE INDEX IF NOT EXISTS idx_routes_base_route ON routes(base_route_id);
+
+	-- Add route columns to trips
+	ALTER TABLE trips ADD COLUMN IF NOT EXISTS route_id UUID REFERENCES routes(id);
+	ALTER TABLE trips ADD COLUMN IF NOT EXISTS alternate_route_id UUID REFERENCES routes(id);
+
+	CREATE INDEX IF NOT EXISTS idx_trips_route ON trips(route_id);
+	CREATE INDEX IF NOT EXISTS idx_trips_alternate_route ON trips(alternate_route_id);
+
+	-- Drop old incidents table if exists (old schema)
+	DROP TABLE IF EXISTS incidents CASCADE;
+
+	-- Recreate incidents with new schema
+	CREATE TABLE incidents (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		incident_code VARCHAR(50) UNIQUE NOT NULL,
+		trip_id UUID REFERENCES trips(id),
+		driver_id UUID REFERENCES users(id),
+		incident_type VARCHAR(50) NOT NULL CHECK (incident_type IN (
+			'accident', 'breakdown', 'traffic', 'weather', 
+			'landslide', 'flood', 'road_closed', 'other'
+		)),
+		severity VARCHAR(20) DEFAULT 'medium' CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+		location JSONB NOT NULL,
+		description TEXT,
+		photo_urls JSONB DEFAULT '[]'::jsonb,
+		status VARCHAR(20) DEFAULT 'reported' CHECK (status IN (
+			'reported', 'acknowledged', 'in_progress', 'resolved', 'closed'
+		)),
+		resolved_at TIMESTAMP,
+		resolved_by UUID REFERENCES users(id),
+		resolution_notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_incidents_trip ON incidents(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_incidents_driver ON incidents(driver_id);
+	CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
+	CREATE INDEX IF NOT EXISTS idx_incidents_type ON incidents(incident_type);
+	CREATE INDEX IF NOT EXISTS idx_incidents_created_at ON incidents(created_at);
+
+	-- Add triggers for new tables
+	DROP TRIGGER IF EXISTS update_routes_updated_at ON routes;
+	CREATE TRIGGER update_routes_updated_at BEFORE UPDATE ON routes
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	DROP TRIGGER IF EXISTS update_incidents_updated_at ON incidents;
+	CREATE TRIGGER update_incidents_updated_at BEFORE UPDATE ON incidents
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 	`
 
 	_, err := db.Exec(migrationSQL)

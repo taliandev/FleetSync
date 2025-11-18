@@ -39,6 +39,7 @@ type CreateTripRequest struct {
 	DriverID               uuid.UUID  `json:"driver_id" binding:"required"`
 	OriginWarehouseID      uuid.UUID  `json:"origin_warehouse_id" binding:"required"`
 	DestinationWarehouseID uuid.UUID  `json:"destination_warehouse_id" binding:"required"`
+	RouteID                *uuid.UUID `json:"route_id"`
 	ScheduledStartTime     *time.Time `json:"scheduled_start_time"`
 	ScheduledEndTime       *time.Time `json:"scheduled_end_time"`
 	Notes                  *string    `json:"notes"`

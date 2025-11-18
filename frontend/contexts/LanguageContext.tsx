@@ -175,6 +175,44 @@ const translations = {
     'footer.company': 'Company',
     'footer.support': 'Support',
     'footer.copyright': '2024 SLog. All rights reserved.',
+    
+    // Admin Dashboard
+    'admin.title': 'Admin Dashboard',
+    'admin.subtitle': 'System Administration',
+    'admin.overview': 'System Overview',
+    'admin.overview.desc': 'Monitor and manage your entire logistics system',
+    'admin.stats.users': 'Total Users',
+    'admin.stats.vehicles': 'Active Vehicles',
+    'admin.stats.warehouses': 'Warehouses',
+    'admin.stats.trips': 'Active Trips',
+    'admin.activity': 'System Activity',
+    'admin.recent': 'Recent Activities',
+    'admin.actions': 'Quick Actions',
+    'admin.actions.user': 'Add User',
+    'admin.actions.vehicle': 'Add Vehicle',
+    'admin.actions.warehouse': 'Add Warehouse',
+    'admin.actions.reports': 'View Reports',
+    'admin.status': 'System Online',
+    
+    // Manager Dashboard
+    'manager.title': 'Manager Dashboard',
+    'manager.subtitle': 'Fleet Operations & Monitoring',
+    
+    // Sidebar Navigation
+    'nav.dashboard': 'Dashboard',
+    'nav.users': 'Users',
+    'nav.vehicles': 'Vehicles',
+    'nav.warehouses': 'Warehouses',
+    'nav.config': 'System Config',
+    'nav.reports': 'Reports',
+    'nav.logs': 'Audit Logs',
+    'nav.tracking': 'Live Tracking',
+    'nav.trips': 'Trips',
+    'nav.routes': 'Route Optimization',
+    'nav.fuel': 'Fuel Analytics',
+    'nav.vehicle.status': 'Vehicle Status',
+    'nav.drivers': 'Driver Performance',
+    'nav.incidents': 'Incidents',
   },
   vi: {
     // Header
@@ -340,6 +378,44 @@ const translations = {
     'footer.company': 'Công ty',
     'footer.support': 'Hỗ trợ',
     'footer.copyright': '2024 SLog. Bảo lưu mọi quyền.',
+    
+    // Admin Dashboard
+    'admin.title': 'Quản trị hệ thống',
+    'admin.subtitle': 'Quản lý toàn hệ thống',
+    'admin.overview': 'Tổng quan hệ thống',
+    'admin.overview.desc': 'Giám sát và quản lý toàn bộ hệ thống logistics',
+    'admin.stats.users': 'Tổng người dùng',
+    'admin.stats.vehicles': 'Xe hoạt động',
+    'admin.stats.warehouses': 'Kho hàng',
+    'admin.stats.trips': 'Chuyến đang chạy',
+    'admin.activity': 'Hoạt động hệ thống',
+    'admin.recent': 'Hoạt động gần đây',
+    'admin.actions': 'Thao tác nhanh',
+    'admin.actions.user': 'Thêm người dùng',
+    'admin.actions.vehicle': 'Thêm xe',
+    'admin.actions.warehouse': 'Thêm kho',
+    'admin.actions.reports': 'Xem báo cáo',
+    'admin.status': 'Hệ thống hoạt động',
+    
+    // Manager Dashboard
+    'manager.title': 'Quản lý vận hành',
+    'manager.subtitle': 'Điều hành & Giám sát đội xe',
+    
+    // Sidebar Navigation
+    'nav.dashboard': 'Tổng quan',
+    'nav.users': 'Người dùng',
+    'nav.vehicles': 'Xe vận tải',
+    'nav.warehouses': 'Kho hàng',
+    'nav.config': 'Cấu hình',
+    'nav.reports': 'Báo cáo',
+    'nav.logs': 'Nhật ký',
+    'nav.tracking': 'Theo dõi trực tiếp',
+    'nav.trips': 'Chuyến đi',
+    'nav.routes': 'Tối ưu tuyến',
+    'nav.fuel': 'Phân tích nhiên liệu',
+    'nav.vehicle.status': 'Trạng thái xe',
+    'nav.drivers': 'Hiệu suất tài xế',
+    'nav.incidents': 'Sự cố',
   }
 }
 

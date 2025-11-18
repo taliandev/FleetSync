@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"slog-backend/internal/models"
 
@@ -45,17 +47,29 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 		return
 	}
 
+	// Generate incident code
+	incidentCode := fmt.Sprintf("INC-%d", time.Now().Unix())
+
+	// Marshal location and photo URLs to JSON
+	locationJSON, _ := json.Marshal(req.Location)
+	photoURLsJSON, _ := json.Marshal(req.PhotoURLs)
+
 	// Insert incident
 	query := `
-		INSERT INTO incidents (trip_id, driver_id, incident_type, description, image_urls, latitude, longitude)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO incidents (incident_code, trip_id, driver_id, incident_type, severity, location, description, photo_urls)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, created_at
 	`
 
+	severity := "medium"
+	if req.Severity != "" {
+		severity = req.Severity
+	}
+
 	var incidentID uuid.UUID
-	var createdAt string
+	var createdAt time.Time
 	err = h.DB.QueryRow(query,
-		req.TripID, driverID, req.IncidentType, req.Description, req.ImageURLs, req.Latitude, req.Longitude,
+		incidentCode, req.TripID, driverID, req.IncidentType, severity, string(locationJSON), req.Description, string(photoURLsJSON),
 	).Scan(&incidentID, &createdAt)
 
 	if err != nil {
@@ -64,8 +78,9 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"id":         incidentID,
-		"created_at": createdAt,
+		"id":             incidentID,
+		"incident_code":  incidentCode,
+		"created_at":     createdAt,
 	})
 }
 
@@ -75,8 +90,9 @@ func (h *IncidentHandler) GetIncidents(c *gin.Context) {
 	status := c.Query("status")
 
 	query := `
-		SELECT id, trip_id, driver_id, incident_type, description, image_urls,
-		       latitude, longitude, status, resolved_by, resolved_at, created_at, updated_at
+		SELECT id, incident_code, trip_id, driver_id, incident_type, severity, location,
+		       description, photo_urls, status, resolved_by, resolved_at, resolution_notes,
+		       created_at, updated_at
 		FROM incidents
 		WHERE 1=1
 	`
@@ -112,9 +128,10 @@ func (h *IncidentHandler) GetIncidents(c *gin.Context) {
 	for rows.Next() {
 		var incident models.Incident
 		err := rows.Scan(
-			&incident.ID, &incident.TripID, &incident.DriverID, &incident.IncidentType,
-			&incident.Description, &incident.ImageURLs, &incident.Latitude, &incident.Longitude,
-			&incident.Status, &incident.ResolvedBy, &incident.ResolvedAt,
+			&incident.ID, &incident.IncidentCode, &incident.TripID, &incident.DriverID,
+			&incident.IncidentType, &incident.Severity, &incident.Location,
+			&incident.Description, &incident.PhotoURLs, &incident.Status,
+			&incident.ResolvedBy, &incident.ResolvedAt, &incident.ResolutionNotes,
 			&incident.CreatedAt, &incident.UpdatedAt,
 		)
 		if err != nil {
@@ -124,4 +141,146 @@ func (h *IncidentHandler) GetIncidents(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, incidents)
+}
+
+// GetIncident retrieves a single incident by ID
+func (h *IncidentHandler) GetIncident(c *gin.Context) {
+	incidentID := c.Param("id")
+	incidentUUID, err := uuid.Parse(incidentID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid incident ID"})
+		return
+	}
+
+	query := `
+		SELECT id, incident_code, trip_id, driver_id, incident_type, severity, location,
+		       description, photo_urls, status, resolved_by, resolved_at, resolution_notes,
+		       created_at, updated_at
+		FROM incidents
+		WHERE id = $1
+	`
+
+	var incident models.Incident
+	err = h.DB.QueryRow(query, incidentUUID).Scan(
+		&incident.ID, &incident.IncidentCode, &incident.TripID, &incident.DriverID,
+		&incident.IncidentType, &incident.Severity, &incident.Location,
+		&incident.Description, &incident.PhotoURLs, &incident.Status,
+		&incident.ResolvedBy, &incident.ResolvedAt, &incident.ResolutionNotes,
+		&incident.CreatedAt, &incident.UpdatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Incident not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	c.JSON(http.StatusOK, incident)
+}
+
+// UpdateIncident updates an incident
+func (h *IncidentHandler) UpdateIncident(c *gin.Context) {
+	incidentID := c.Param("id")
+	incidentUUID, err := uuid.Parse(incidentID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid incident ID"})
+		return
+	}
+
+	var req models.UpdateIncidentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	query := "UPDATE incidents SET updated_at = CURRENT_TIMESTAMP"
+	args := []interface{}{}
+	argPos := 1
+
+	if req.Status != nil {
+		query += fmt.Sprintf(", status = $%d", argPos)
+		args = append(args, *req.Status)
+		argPos++
+	}
+
+	if req.Severity != nil {
+		query += fmt.Sprintf(", severity = $%d", argPos)
+		args = append(args, *req.Severity)
+		argPos++
+	}
+
+	if req.Description != nil {
+		query += fmt.Sprintf(", description = $%d", argPos)
+		args = append(args, *req.Description)
+		argPos++
+	}
+
+	if req.ResolutionNotes != nil {
+		query += fmt.Sprintf(", resolution_notes = $%d", argPos)
+		args = append(args, *req.ResolutionNotes)
+		argPos++
+	}
+
+	query += fmt.Sprintf(" WHERE id = $%d", argPos)
+	args = append(args, incidentUUID)
+
+	result, err := h.DB.Exec(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Incident not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Incident updated successfully"})
+}
+
+// ResolveIncident marks an incident as resolved
+func (h *IncidentHandler) ResolveIncident(c *gin.Context) {
+	incidentID := c.Param("id")
+	incidentUUID, err := uuid.Parse(incidentID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid incident ID"})
+		return
+	}
+
+	userID, _ := c.Get("user_id")
+	resolverID := userID.(uuid.UUID)
+
+	var req models.ResolveIncidentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	query := `
+		UPDATE incidents 
+		SET status = 'resolved', 
+		    resolved_at = CURRENT_TIMESTAMP,
+		    resolved_by = $1,
+		    resolution_notes = $2,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $3
+	`
+
+	result, err := h.DB.Exec(query, resolverID, req.ResolutionNotes, incidentUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Incident not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Incident resolved successfully"})
 }

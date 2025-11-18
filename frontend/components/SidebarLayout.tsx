@@ -1,26 +1,19 @@
 'use client'
 
-import { useRouter, usePathname } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/authStore'
-import Link from 'next/link'
+import Sidebar from './Sidebar'
+import ThemeToggle from './ThemeToggle'
+import { useState } from 'react'
 
 interface SidebarLayoutProps {
   children: React.ReactNode
 }
 
-const menuItems = [
-  { path: '/admin', label: 'Dashboard', icon: '📊' },
-  { path: '/admin/users', label: 'Quản lý tài khoản', icon: '👥' },
-  { path: '/admin/vehicles', label: 'Quản lý xe', icon: '🚛' },
-  { path: '/admin/warehouses', label: 'Quản lý kho', icon: '🏭' },
-  { path: '/admin/trips', label: 'Quản lý chuyến', icon: '🗺️' },
-  { path: '/admin/incidents', label: 'Sự cố', icon: '⚠️' },
-]
-
 export default function SidebarLayout({ children }: SidebarLayoutProps) {
   const router = useRouter()
-  const pathname = usePathname()
   const { user, logout } = useAuthStore()
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   const handleLogout = () => {
     logout()
@@ -28,47 +21,56 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-gray-50 dark:bg-black flex">
       {/* Sidebar */}
-      <aside className="w-64 bg-white shadow-lg fixed h-full">
-        <div className="p-6 border-b">
-          <h1 className="text-2xl  items-center justify-center flex font-bold text-primary-600">SLog</h1>
-        </div>
-
-        <nav className="mt-6">
-          {menuItems.map((item) => {
-            const isActive = pathname === item.path
-            return (
-              <Link
-                key={item.path}
-                href={item.path}
-                className={`flex items-center px-6 py-3 text-gray-700 hover:bg-primary-50 hover:text-primary-600 transition-colors ${
-                  isActive ? 'bg-primary-50 text-primary-600 border-r-2 border-primary-600' : ''
-                }`}
-              >
-                <span className="mr-3 text-xl">{item.icon}</span>
-                <span className="font-medium">{item.label}</span>
-              </Link>
-            )
-          })}
-        </nav>
-
-        <div className="absolute bottom-0 w-full p-6 border-t">
-          <div className="mb-4">
-            <p className="text-sm font-medium text-gray-700">{user?.full_name}</p>
-            <p className="text-xs text-gray-500">{user?.email}</p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="w-full px-4 py-2 text-sm text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
-          >
-            Đăng xuất
-          </button>
-        </div>
-      </aside>
+      <Sidebar role="admin" />
 
       {/* Main Content */}
-      <div className="flex-1 ml-64">
+      <div className={`flex-1 transition-all duration-300 ${sidebarCollapsed ? 'ml-20' : 'ml-64'}`}>
+        {/* Top Bar */}
+        <header className="h-20 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-white/10 flex items-center justify-between px-8">
+          <div>
+            <h1 className="text-xl font-bold text-black dark:text-white">Admin Dashboard</h1>
+            <p className="text-sm text-gray-600 dark:text-gray-500">System Administration</p>
+          </div>
+          
+          <div className="flex items-center gap-4">
+            {/* System Status */}
+            <div className="flex items-center gap-2 px-4 py-2 bg-black/5 dark:bg-white/5 rounded-lg border border-gray-200 dark:border-white/10">
+              <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
+              <span className="text-sm text-gray-600 dark:text-gray-400">System Online</span>
+            </div>
+
+            {/* Theme Toggle */}
+            <ThemeToggle />
+
+            {/* Notifications */}
+            <button className="relative p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg transition-colors">
+              <svg className="w-6 h-6 text-gray-600 dark:text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+            </button>
+
+            {/* User Menu */}
+            <div className="flex items-center gap-3 pl-4 border-l border-gray-200 dark:border-white/10">
+              <div className="text-right">
+                <p className="text-sm font-medium text-black dark:text-white">{user?.full_name}</p>
+                <p className="text-xs text-gray-600 dark:text-gray-500 capitalize">{user?.role}</p>
+              </div>
+              <button
+                onClick={handleLogout}
+                className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg transition-colors"
+                title="Logout"
+              >
+                <svg className="w-5 h-5 text-gray-600 dark:text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Page Content */}
         <main className="p-8">
           {children}
         </main>

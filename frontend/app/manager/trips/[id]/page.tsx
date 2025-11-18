@@ -44,11 +44,11 @@ export default function TripDetailPage() {
 
   const getStatusBadge = (status: string) => {
     const colors: Record<string, string> = {
-      pending: 'bg-gray-100 text-gray-800',
-      assigned: 'bg-yellow-100 text-yellow-800',
-      in_progress: 'bg-green-100 text-green-800',
-      completed: 'bg-blue-100 text-blue-800',
-      cancelled: 'bg-red-100 text-red-800',
+      pending: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
+      assigned: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400',
+      in_progress: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
+      completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
+      cancelled: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
     }
     const labels: Record<string, string> = {
       pending: 'Chờ xử lý',
@@ -67,7 +67,7 @@ export default function TripDetailPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500">Đang tải...</p>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white dark:border-white"></div>
       </div>
     )
   }
@@ -75,7 +75,12 @@ export default function TripDetailPage() {
   if (!trip) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500">Không tìm thấy chuyến đi</p>
+        <div className="text-center">
+          <svg className="w-16 h-16 mx-auto text-gray-400 dark:text-gray-600 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <p className="text-white dark:text-gray-300">Không tìm thấy chuyến đi</p>
+        </div>
       </div>
     )
   }
@@ -86,20 +91,34 @@ export default function TripDetailPage() {
         <div>
           <button
             onClick={() => router.back()}
-            className="text-gray-600 hover:text-gray-900 mb-2"
+            className="text-white dark:text-gray-300 hover:text-gray-200 dark:hover:text-white mb-2 flex items-center gap-2 transition-colors group"
           >
-            ← Quay lại
+            <svg className="w-5 h-5 group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            Quay lại
           </button>
-          <h1 className="text-3xl font-bold text-gray-900">Chi tiết chuyến: {trip.trip_code}</h1>
+          <h1 className="text-3xl font-bold text-white dark:text-white">Chi tiết chuyến: {trip.trip_code}</h1>
         </div>
         {getStatusBadge(trip.status)}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-lg shadow p-6">
-            <h2 className="text-xl font-semibold mb-4">Bản đồ theo dõi</h2>
-            <div className="h-[500px] rounded-lg overflow-hidden border">
+          {/* Map Section */}
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm overflow-hidden">
+            <div className="p-6 border-b border-gray-200 dark:border-white/10">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-semibold text-black dark:text-white">Bản đồ theo dõi</h2>
+                {trip.status === 'in_progress' && (
+                  <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
+                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                    <span className="text-sm font-medium">Live Tracking</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="h-[500px] bg-gray-50 dark:bg-black">
               {trip.status === 'in_progress' && locations.length > 0 ? (
                 <MapView
                   trips={[trip]}
@@ -110,8 +129,11 @@ export default function TripDetailPage() {
                   }))}
                 />
               ) : (
-                <div className="h-full flex items-center justify-center bg-gray-50">
-                  <p className="text-gray-500">
+                <div className="h-full flex flex-col items-center justify-center">
+                  <svg className="w-16 h-16 text-gray-300 dark:text-gray-700 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                  </svg>
+                  <p className="text-gray-500 dark:text-gray-400 text-center">
                     {trip.status === 'in_progress'
                       ? 'Chưa có dữ liệu GPS'
                       : 'Chuyến đi chưa bắt đầu'}
@@ -120,84 +142,145 @@ export default function TripDetailPage() {
               )}
             </div>
             {trip.status === 'in_progress' && (
-              <p className="text-sm text-gray-500 mt-2">
-                Cập nhật tự động mỗi 15 giây • {locations.length} điểm GPS
-              </p>
+              <div className="px-6 py-3 bg-gray-50 dark:bg-black/50 border-t border-gray-200 dark:border-white/10">
+                <p className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  Cập nhật tự động mỗi 15 giây • {locations.length} điểm GPS
+                </p>
+              </div>
             )}
           </div>
         </div>
 
         <div className="space-y-6">
-          <div className="bg-white rounded-lg shadow p-6">
-            <h2 className="text-lg font-semibold mb-4">Thông tin chuyến</h2>
-            <div className="space-y-3">
+          {/* Trip Info */}
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+            <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Thông tin chuyến
+            </h2>
+            <div className="space-y-4">
               <div>
-                <p className="text-sm text-gray-500">Mã chuyến</p>
-                <p className="font-medium">{trip.trip_code}</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Mã chuyến</p>
+                <p className="font-semibold text-black dark:text-white">{trip.trip_code}</p>
               </div>
-              <div>
-                <p className="text-sm text-gray-500">Xe vận tải</p>
-                <p className="font-medium">{trip.vehicle?.license_plate || '—'}</p>
+              <div className="border-t border-gray-200 dark:border-white/10 pt-4">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Xe vận tải</p>
+                <p className="font-medium text-black dark:text-white">{trip.vehicle?.license_plate || '—'}</p>
+                {trip.vehicle?.vehicle_type && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{trip.vehicle.vehicle_type}</p>
+                )}
               </div>
-              <div>
-                <p className="text-sm text-gray-500">Tài xế</p>
-                <p className="font-medium">{trip.driver?.full_name || '—'}</p>
+              <div className="border-t border-gray-200 dark:border-white/10 pt-4">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Tài xế</p>
+                <p className="font-medium text-black dark:text-white">{trip.driver?.full_name || '—'}</p>
+                {trip.driver?.phone && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{trip.driver.phone}</p>
+                )}
               </div>
-              <div className="border-t pt-3">
-                <p className="text-sm text-gray-500">Điểm đi</p>
-                <p className="font-medium">{trip.origin_warehouse?.name || '—'}</p>
-                <p className="text-xs text-gray-400">{trip.origin_warehouse?.address || ''}</p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-500">Điểm đến</p>
-                <p className="font-medium">{trip.destination_warehouse?.name || '—'}</p>
-                <p className="text-xs text-gray-400">{trip.destination_warehouse?.address || ''}</p>
+              <div className="border-t border-gray-200 dark:border-white/10 pt-4">
+                <div className="flex items-start gap-3 mb-3">
+                  <div className="w-8 h-8 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                    </svg>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Điểm đi</p>
+                    <p className="font-medium text-black dark:text-white">{trip.origin_warehouse?.name || '—'}</p>
+                    {trip.origin_warehouse?.address && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{trip.origin_warehouse.address}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                    </svg>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Điểm đến</p>
+                    <p className="font-medium text-black dark:text-white">{trip.destination_warehouse?.name || '—'}</p>
+                    {trip.destination_warehouse?.address && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{trip.destination_warehouse.address}</p>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="bg-white rounded-lg shadow p-6">
-            <h2 className="text-lg font-semibold mb-4">Thời gian</h2>
-            <div className="space-y-3">
+          {/* Timeline */}
+          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+            <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Thời gian
+            </h2>
+            <div className="space-y-4">
               {trip.scheduled_start_time && (
-                <div>
-                  <p className="text-sm text-gray-500">Dự kiến bắt đầu</p>
-                  <p className="font-medium">
-                    {new Date(trip.scheduled_start_time).toLocaleString('vi-VN')}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="w-2 h-2 bg-gray-400 dark:bg-gray-600 rounded-full mt-2"></div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Dự kiến bắt đầu</p>
+                    <p className="font-medium text-black dark:text-white">
+                      {new Date(trip.scheduled_start_time).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
                 </div>
               )}
               {trip.actual_start_time && (
-                <div>
-                  <p className="text-sm text-gray-500">Thực tế bắt đầu</p>
-                  <p className="font-medium">
-                    {new Date(trip.actual_start_time).toLocaleString('vi-VN')}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Thực tế bắt đầu</p>
+                    <p className="font-medium text-black dark:text-white">
+                      {new Date(trip.actual_start_time).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
                 </div>
               )}
               {trip.scheduled_end_time && (
-                <div>
-                  <p className="text-sm text-gray-500">Dự kiến kết thúc</p>
-                  <p className="font-medium">
-                    {new Date(trip.scheduled_end_time).toLocaleString('vi-VN')}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="w-2 h-2 bg-gray-400 dark:bg-gray-600 rounded-full mt-2"></div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Dự kiến kết thúc</p>
+                    <p className="font-medium text-black dark:text-white">
+                      {new Date(trip.scheduled_end_time).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
                 </div>
               )}
               {trip.actual_end_time && (
-                <div>
-                  <p className="text-sm text-gray-500">Thực tế kết thúc</p>
-                  <p className="font-medium">
-                    {new Date(trip.actual_end_time).toLocaleString('vi-VN')}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Thực tế kết thúc</p>
+                    <p className="font-medium text-black dark:text-white">
+                      {new Date(trip.actual_end_time).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
           </div>
 
+          {/* Notes */}
           {trip.notes && (
-            <div className="bg-white rounded-lg shadow p-6">
-              <h2 className="text-lg font-semibold mb-4">Ghi chú</h2>
-              <p className="text-gray-700">{trip.notes}</p>
+            <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                </svg>
+                Ghi chú
+              </h2>
+              <p className="text-gray-700 dark:text-gray-300 leading-relaxed">{trip.notes}</p>
             </div>
           )}
         </div>

@@ -75,6 +75,21 @@ export const updateTripStatus = async (id: string, status: string) => {
   return response.data
 }
 
+export const cancelTrip = async (id: string) => {
+  const response = await api.patch(`/trips/${id}/status`, { status: 'cancelled' })
+  return response.data
+}
+
+export const updateTrip = async (id: string, data: any) => {
+  const response = await api.put(`/trips/${id}`, data)
+  return response.data
+}
+
+export const deleteTrip = async (id: string) => {
+  const response = await api.delete(`/trips/${id}`)
+  return response.data
+}
+
 // GPS API
 export const createGPSLocation = async (data: any) => {
   const response = await api.post('/gps/locations', data)
@@ -149,6 +164,7 @@ export const createVehicle = async (data: {
 }
 
 export const updateVehicle = async (id: string, data: {
+  license_plate?: string
   vehicle_type?: string
   payload_capacity?: number
   status?: string
@@ -204,9 +220,84 @@ export const deleteWarehouse = async (id: string) => {
   return response.data
 }
 
+// Routes API
+export const getRoutes = async (params?: { status?: string; route_type?: string }) => {
+  const response = await api.get('/routes', { params })
+  return response.data
+}
+
+export const getRoute = async (id: string) => {
+  const response = await api.get(`/routes/${id}`)
+  return response.data
+}
+
+export const createRoute = async (data: {
+  name: string
+  origin_warehouse_id: string
+  destination_warehouse_id: string
+  waypoints?: any[]
+  polyline?: string
+  estimated_time?: number
+  distance?: number
+  route_type: string
+  notes?: string
+}) => {
+  const response = await api.post('/routes', data)
+  return response.data
+}
+
+export const updateRoute = async (id: string, data: {
+  name?: string
+  status?: string
+  notes?: string
+}) => {
+  const response = await api.put(`/routes/${id}`, data)
+  return response.data
+}
+
+export const deleteRoute = async (id: string) => {
+  const response = await api.delete(`/routes/${id}`)
+  return response.data
+}
+
 // Incidents API
 export const getIncidents = async (params?: { trip_id?: string; status?: string }) => {
   const response = await api.get('/incidents', { params })
+  return response.data
+}
+
+export const getIncident = async (id: string) => {
+  const response = await api.get(`/incidents/${id}`)
+  return response.data
+}
+
+export const createIncident = async (data: {
+  trip_id?: string
+  incident_type: string
+  severity?: string
+  location: { lat: number; lng: number; address?: string }
+  description?: string
+  photo_urls?: string[]
+}) => {
+  const response = await api.post('/incidents', data)
+  return response.data
+}
+
+export const updateIncident = async (
+  id: string,
+  data: {
+    status?: string
+    severity?: string
+    description?: string
+    resolution_notes?: string
+  }
+) => {
+  const response = await api.put(`/incidents/${id}`, data)
+  return response.data
+}
+
+export const resolveIncident = async (id: string, resolution_notes: string) => {
+  const response = await api.post(`/incidents/${id}/resolve`, { resolution_notes })
   return response.data
 }
 

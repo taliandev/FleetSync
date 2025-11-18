@@ -28,6 +28,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	gpsHandler := &handlers.GPSHandler{DB: db}
 	trackingHandler := handlers.NewTrackingHandler(trackingSvc)
 	incidentHandler := &handlers.IncidentHandler{DB: db}
+	routeHandler := &handlers.RouteHandler{DB: db}
 	userHandler := &handlers.UserHandler{DB: db}
 	vehicleHandler := &handlers.VehicleHandler{DB: db}
 	warehouseHandler := &handlers.WarehouseHandler{DB: db}
@@ -49,7 +50,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		// Trips
 		protected.GET("/trips", tripHandler.GetTrips)
 		protected.GET("/trips/:id", tripHandler.GetTrip)
-		protected.POST("/trips", tripHandler.CreateTrip) // Manager/Admin only
+		protected.POST("/trips", auth.RoleMiddleware("admin", "manager"), tripHandler.CreateTrip)
 		protected.PATCH("/trips/:id/status", tripHandler.UpdateTripStatus)
 
 		// GPS
@@ -61,9 +62,19 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/ws/tracking/driver", trackingHandler.DriverStream)
 		protected.GET("/ws/trips/:id/stream", trackingHandler.TripStream)
 
+		// Routes
+		protected.GET("/routes", routeHandler.GetRoutes)
+		protected.GET("/routes/:id", routeHandler.GetRoute)
+		protected.POST("/routes", auth.RoleMiddleware("admin", "manager"), routeHandler.CreateRoute)
+		protected.PUT("/routes/:id", auth.RoleMiddleware("admin", "manager"), routeHandler.UpdateRoute)
+		protected.DELETE("/routes/:id", auth.RoleMiddleware("admin", "manager"), routeHandler.DeleteRoute)
+
 		// Incidents
 		protected.POST("/incidents", incidentHandler.CreateIncident)
 		protected.GET("/incidents", incidentHandler.GetIncidents)
+		protected.GET("/incidents/:id", incidentHandler.GetIncident)
+		protected.PUT("/incidents/:id", auth.RoleMiddleware("admin", "manager"), incidentHandler.UpdateIncident)
+		protected.POST("/incidents/:id/resolve", auth.RoleMiddleware("admin", "manager"), incidentHandler.ResolveIncident)
 
 		// Notifications
 		protected.GET("/notifications", notificationHandler.GetNotifications)
@@ -77,19 +88,19 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.PUT("/users/:id", auth.RoleMiddleware("admin"), userHandler.UpdateUser)
 		protected.DELETE("/users/:id", auth.RoleMiddleware("admin"), userHandler.DeleteUser)
 
-		// Vehicles (Admin only)
+		// Vehicles (Admin and Manager)
 		protected.GET("/vehicles", vehicleHandler.GetVehicles)
 		protected.GET("/vehicles/:id", vehicleHandler.GetVehicle)
-		protected.POST("/vehicles", auth.RoleMiddleware("admin"), vehicleHandler.CreateVehicle)
-		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin"), vehicleHandler.UpdateVehicle)
-		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin"), vehicleHandler.DeleteVehicle)
+		protected.POST("/vehicles", auth.RoleMiddleware("admin", "manager"), vehicleHandler.CreateVehicle)
+		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.UpdateVehicle)
+		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.DeleteVehicle)
 
-		// Warehouses (Admin only)
+		// Warehouses (Admin and Manager)
 		protected.GET("/warehouses", warehouseHandler.GetWarehouses)
 		protected.GET("/warehouses/:id", warehouseHandler.GetWarehouse)
-		protected.POST("/warehouses", auth.RoleMiddleware("admin"), warehouseHandler.CreateWarehouse)
-		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin"), warehouseHandler.UpdateWarehouse)
-		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin"), warehouseHandler.DeleteWarehouse)
+		protected.POST("/warehouses", auth.RoleMiddleware("admin", "manager"), warehouseHandler.CreateWarehouse)
+		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.UpdateWarehouse)
+		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.DeleteWarehouse)
 	}
 
 	// Health check

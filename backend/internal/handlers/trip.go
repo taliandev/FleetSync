@@ -26,12 +26,21 @@ func (h *TripHandler) GetTrips(c *gin.Context) {
 	driverID := c.Query("driver_id")
 
 	query := `
-		SELECT t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
-		       t.origin_warehouse_id, t.destination_warehouse_id, t.status,
-		       t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
-		       t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
-		       t.notes, t.created_at, t.updated_at
+		SELECT 
+			t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
+			t.origin_warehouse_id, t.destination_warehouse_id, t.status,
+			t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
+			t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
+			t.notes, t.created_at, t.updated_at,
+			v.license_plate, v.vehicle_type,
+			d.full_name as driver_name,
+			ow.name as origin_name,
+			dw.name as dest_name
 		FROM trips t
+		LEFT JOIN vehicles v ON t.vehicle_id = v.id
+		LEFT JOIN users d ON t.driver_id = d.id
+		LEFT JOIN warehouses ow ON t.origin_warehouse_id = ow.id
+		LEFT JOIN warehouses dw ON t.destination_warehouse_id = dw.id
 		WHERE 1=1
 	`
 
@@ -73,20 +82,71 @@ func (h *TripHandler) GetTrips(c *gin.Context) {
 	}
 	defer rows.Close()
 
-	trips := []models.Trip{}
+	trips := []map[string]interface{}{}
 	for rows.Next() {
 		var trip models.Trip
+		var vehiclePlate, vehicleType, driverName, originName, destName sql.NullString
+
 		err := rows.Scan(
 			&trip.ID, &trip.TripCode, &trip.VehicleID, &trip.DriverID, &trip.ManagerID,
 			&trip.OriginWarehouseID, &trip.DestinationWarehouseID, &trip.Status,
 			&trip.ScheduledStartTime, &trip.ActualStartTime, &trip.ScheduledEndTime, &trip.ActualEndTime,
 			&trip.EstimatedDistance, &trip.ActualDistance, &trip.EstimatedDuration, &trip.ActualDuration,
 			&trip.Notes, &trip.CreatedAt, &trip.UpdatedAt,
+			&vehiclePlate, &vehicleType, &driverName, &originName, &destName,
 		)
 		if err != nil {
 			continue
 		}
-		trips = append(trips, trip)
+
+		tripData := map[string]interface{}{
+			"id":                       trip.ID,
+			"trip_code":                trip.TripCode,
+			"vehicle_id":               trip.VehicleID,
+			"driver_id":                trip.DriverID,
+			"manager_id":               trip.ManagerID,
+			"origin_warehouse_id":      trip.OriginWarehouseID,
+			"destination_warehouse_id": trip.DestinationWarehouseID,
+			"status":                   trip.Status,
+			"scheduled_start_time":     trip.ScheduledStartTime,
+			"actual_start_time":        trip.ActualStartTime,
+			"scheduled_end_time":       trip.ScheduledEndTime,
+			"actual_end_time":          trip.ActualEndTime,
+			"estimated_distance":       trip.EstimatedDistance,
+			"actual_distance":          trip.ActualDistance,
+			"estimated_duration":       trip.EstimatedDuration,
+			"actual_duration":          trip.ActualDuration,
+			"notes":                    trip.Notes,
+			"created_at":               trip.CreatedAt,
+			"updated_at":               trip.UpdatedAt,
+		}
+
+		if vehiclePlate.Valid {
+			tripData["vehicle"] = map[string]interface{}{
+				"license_plate": vehiclePlate.String,
+				"vehicle_type":  vehicleType.String,
+			}
+		}
+
+		if driverName.Valid {
+			tripData["driver"] = map[string]interface{}{
+				"full_name": driverName.String,
+			}
+		}
+
+		if originName.Valid {
+			tripData["origin_warehouse"] = map[string]interface{}{
+				"name": originName.String,
+			}
+		}
+
+		if destName.Valid {
+			tripData["destination_warehouse"] = map[string]interface{}{
+				"name": destName.String,
+			}
+		}
+
+		trips = append(trips, tripData)
 	}
 
 	c.JSON(http.StatusOK, trips)
@@ -221,9 +281,9 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	tripID := uuid.New()
 	query := `
 		INSERT INTO trips (id, trip_code, vehicle_id, driver_id, manager_id,
-		                  origin_warehouse_id, destination_warehouse_id, status,
+		                  origin_warehouse_id, destination_warehouse_id, route_id, status,
 		                  scheduled_start_time, scheduled_end_time, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, trip_code, created_at
 	`
 
@@ -232,7 +292,7 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	var createdAt time.Time
 	err := h.DB.QueryRow(query,
 		tripID, tripCode, req.VehicleID, req.DriverID, managerID,
-		req.OriginWarehouseID, req.DestinationWarehouseID, "assigned",
+		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "assigned",
 		req.ScheduledStartTime, req.ScheduledEndTime, req.Notes,
 	).Scan(&createdID, &createdCode, &createdAt)
 
