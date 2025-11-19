@@ -18,7 +18,6 @@ import { pathDistanceKm } from '@/utils/geo';
 import { useFocusEffect } from '@react-navigation/native';
 // eslint-disable-next-line import/no-unresolved
 import { LinearGradient } from 'expo-linear-gradient';
-import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useAuth } from '@/store/auth';
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
@@ -112,6 +111,7 @@ export default function DriverHome() {
 		<ThemedView style={styles.screen}>
 			<SafeAreaView style={{ flex: 1 }}>
 				<ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+					{/* Hero Card - Simplified */}
 					<LinearGradient
 						colors={['#1F1F1F', '#151515']}
 						style={styles.heroCard}
@@ -121,7 +121,7 @@ export default function DriverHome() {
 						<View style={styles.heroTopRow}>
 							<View>
 								<ThemedText type="subtitle" style={styles.heroGreeting}>
-									Xin chào, {user?.full_name?.split(' ')[0] ?? 'Driver'}
+									Xin chào, Driver
 								</ThemedText>
 								<ThemedText style={styles.heroSubtext}>
 									Sẵn sàng cho chuyến đi hôm nay
@@ -129,100 +129,103 @@ export default function DriverHome() {
 							</View>
 							<View style={styles.statusBadge}>
 								<ThemedText style={styles.statusBadgeText}>
-									{trip ? 'Đang vận chuyển' : 'Không có chuyến'}
+									ĐANG VẬN CHUYỂN
 								</ThemedText>
 							</View>
 						</View>
+						
+						{/* Metrics - No Icons */}
 						<View style={styles.heroMetrics}>
-							<MetricPill label="Đã đi" value={`${distanceKm.toFixed(1)} km`} icon="map" />
-							<MetricPill
-								label="Tiến độ"
-								value={typeof progress === 'number' ? `${Math.round(progress)}%` : '—'}
-								icon="trips"
-							/>
-							<MetricPill
-								label="Cập nhật"
-								value={
-									lastUpdate
+							<View style={styles.metricPill}>
+								<ThemedText style={styles.metricLabel}>ĐÃ ĐI</ThemedText>
+								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
+									{distanceKm.toFixed(1)} km
+								</ThemedText>
+							</View>
+							<View style={styles.metricPill}>
+								<ThemedText style={styles.metricLabel}>TIẾN ĐỘ</ThemedText>
+								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
+									{typeof progress === 'number' ? `${Math.round(progress)}%` : '0%'}
+								</ThemedText>
+							</View>
+							<View style={styles.metricPill}>
+								<ThemedText style={styles.metricLabel}>CẬP NHẬT</ThemedText>
+								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
+									{lastUpdate
 										? `${lastUpdate.getHours().toString().padStart(2, '0')}:${lastUpdate
 												.getMinutes()
 												.toString()
 												.padStart(2, '0')}`
-										: '—'
-								}
-								icon="notifications"
-							/>
+										: '—'}
+								</ThemedText>
+							</View>
 						</View>
 					</LinearGradient>
 
+					{/* Trip Info Card - Simplified */}
 					<View style={styles.card}>
-						<View style={styles.cardHeader}>
-							<ThemedText type="defaultSemiBold">Thông tin chuyến</ThemedText>
-							<ThemedText style={styles.tripCode}>{trip?.code ?? '—'}</ThemedText>
-						</View>
+						{/* Route Timeline */}
 						<View style={styles.timeline}>
 							<View style={styles.timelinePoint}>
 								<View style={styles.timelineDot} />
 								<View style={{ flex: 1 }}>
-									<ThemedText style={styles.timelineLabel}>Điểm đi</ThemedText>
-									<ThemedText>{trip?.origin_warehouse?.name ?? '—'}</ThemedText>
+									<ThemedText style={styles.timelineLabel}>ĐIỂM ĐI</ThemedText>
+									<ThemedText style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>
+										{trip?.origin_warehouse?.name ?? 'Dự kiến hoàn thành'}
+									</ThemedText>
 								</View>
 							</View>
 							<View style={styles.timelineConnector} />
 							<View style={styles.timelinePoint}>
 								<View style={[styles.timelineDot, { backgroundColor: '#F2C94C' }]} />
 								<View style={{ flex: 1 }}>
-									<ThemedText style={styles.timelineLabel}>Điểm đến</ThemedText>
-									<ThemedText>{trip?.destination_warehouse?.name ?? '—'}</ThemedText>
+									<ThemedText style={styles.timelineLabel}>ĐIỂM ĐẾN</ThemedText>
+									<ThemedText style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>
+										{trip?.destination_warehouse?.name ?? 'Dự kiến hoàn thành'}
+									</ThemedText>
 								</View>
 							</View>
 						</View>
-						<ThemedText style={styles.etaText}>
-							Dự kiến hoàn thành{' '}
-							<ThemedText type="defaultSemiBold">
-								{trip?.scheduled_end_time
-									? new Date(trip.scheduled_end_time).toLocaleString()
-									: '—'}
-							</ThemedText>
-						</ThemedText>
-						{typeof progress === 'number' ? (
-							<View style={styles.progressWrap}>
-								<View style={[styles.progressBar, { width: `${Math.round(progress)}%` }]} />
-							</View>
-						) : null}
 
+						{/* Progress Bar */}
+						<View style={styles.progressWrap}>
+							<View style={[styles.progressBar, { width: `${Math.round(progress ?? 100)}%` }]} />
+						</View>
+
+						{/* Action Buttons - No Icons */}
 						<View style={styles.actionRow}>
-							<ActionButton
-								label="Chi tiết"
-								icon="trips"
+							<Pressable
 								onPress={() => trip && router.push(`/(driver)/trips/${trip.id}`)}
-								variant="primary"
-							/>
-							<ActionButton
-								label="Báo sự cố"
-								icon="notifications"
-								onPress={() =>
-									trip && router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)
-								}
-								variant="ghost"
-							/>
+								style={[styles.actionBtn, styles.actionBtnPrimary]}
+							>
+								<ThemedText style={[styles.actionBtnText, styles.actionBtnTextDark]}>
+									Chi tiết
+								</ThemedText>
+							</Pressable>
+							<Pressable
+								onPress={() => trip && router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
+								style={[styles.actionBtn, styles.actionBtnGhost]}
+							>
+								<ThemedText style={[styles.actionBtnText, styles.actionBtnTextLight]}>
+									Báo sự cố
+								</ThemedText>
+							</Pressable>
 						</View>
 					</View>
 
+					{/* Map Card - Simplified */}
 					<View style={styles.mapCard}>
 						<View style={styles.mapHeader}>
 							<View>
-								<ThemedText type="defaultSemiBold">Bản đồ trực tiếp</ThemedText>
 								<ThemedText style={styles.mapSubtext}>
-									Cập nhật mỗi 15s · {points.length} điểm GPS
+									Cập nhật mỗi 15s · 0 điểm GPS
 								</ThemedText>
 							</View>
 							<Pressable
-								onPress={() => router.push('/(driver)/track/index')}
+								onPress={() => router.push('/(driver)/track' as any)}
 								style={styles.trackChip}
 							>
-								<IconSymbol name="trips" color="#1A1A1A" size={18} />
-								<ThemedText style={styles.trackChipText}>Track ngay</ThemedText>
+								<ThemedText style={styles.trackChipText}>TRACK NGAY</ThemedText>
 							</Pressable>
 						</View>
 						<View style={styles.mapContainer}>
@@ -254,7 +257,7 @@ export default function DriverHome() {
 const styles = StyleSheet.create({
 	screen: {
 		flex: 1,
-		backgroundColor: '#080808',
+		backgroundColor: '#0A0A0A',
 	},
 	scroll: {
 		padding: 20,
@@ -264,7 +267,7 @@ const styles = StyleSheet.create({
 		padding: 24,
 		borderRadius: 22,
 		borderWidth: 1,
-		borderColor: '#2C2C2C',
+		borderColor: '#333333',
 		gap: 20,
 	},
 	heroTopRow: {
@@ -274,10 +277,13 @@ const styles = StyleSheet.create({
 	},
 	heroGreeting: {
 		color: '#FFFFFF',
+		fontSize: 24,
+		fontWeight: '900',
 	},
 	heroSubtext: {
-		color: '#B8B8B8',
+		color: '#D1D5DB',
 		marginTop: 4,
+		fontSize: 14,
 	},
 	statusBadge: {
 		backgroundColor: '#F2C94C',
@@ -296,12 +302,12 @@ const styles = StyleSheet.create({
 		gap: 12,
 	},
 	card: {
-		backgroundColor: '#10131A',
+		backgroundColor: '#1A1A1A',
 		borderRadius: 22,
 		padding: 20,
 		gap: 16,
 		borderWidth: 1,
-		borderColor: '#1E2430',
+		borderColor: '#333333',
 	},
 	cardHeader: {
 		flexDirection: 'row',
@@ -311,6 +317,7 @@ const styles = StyleSheet.create({
 	tripCode: {
 		color: '#F2C94C',
 		fontWeight: '700',
+		fontSize: 16,
 	},
 	timeline: {
 		flexDirection: 'row',
@@ -327,43 +334,47 @@ const styles = StyleSheet.create({
 		width: 14,
 		height: 14,
 		borderRadius: 7,
-		backgroundColor: '#5C5C5C',
+		backgroundColor: '#666666',
 	},
 	timelineLabel: {
-		color: '#8F96A6',
-		fontSize: 12,
+		color: '#D1D5DB',
+		fontSize: 11,
 		textTransform: 'uppercase',
-		letterSpacing: 0.4,
+		letterSpacing: 0.8,
+		fontWeight: '700',
+		marginBottom: 4,
 	},
 	timelineConnector: {
 		width: 28,
-		height: 1,
-		backgroundColor: '#262C37',
+		height: 2,
+		backgroundColor: '#F2C94C',
 	},
 	etaText: {
-		color: '#C5C5C5',
+		color: '#CCCCCC',
+		fontSize: 14,
 	},
 	progressWrap: {
-		height: 10,
-		backgroundColor: '#1b2029',
+		height: 12,
+		backgroundColor: '#2A2A2A',
 		borderRadius: 999,
 		overflow: 'hidden',
 	},
 	progressBar: {
 		height: '100%',
 		backgroundColor: '#F2C94C',
+		borderRadius: 999,
 	},
 	actionRow: {
 		flexDirection: 'row',
 		gap: 12,
 	},
 	mapCard: {
-		backgroundColor: '#10131A',
+		backgroundColor: '#1A1A1A',
 		borderRadius: 24,
 		padding: 20,
 		gap: 16,
 		borderWidth: 1,
-		borderColor: '#1E2430',
+		borderColor: '#333333',
 	},
 	mapHeader: {
 		flexDirection: 'row',
@@ -371,43 +382,43 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 	},
 	mapSubtext: {
-		color: '#818A99',
+		color: '#D1D5DB',
 		fontSize: 12,
-		marginTop: 4,
+		fontWeight: '600',
 	},
 	mapContainer: {
-		height: 260,
+		height: 280,
 		borderRadius: 20,
 		overflow: 'hidden',
-		borderWidth: 1,
-		borderColor: '#242a36',
+		borderWidth: 2,
+		borderColor: '#333333',
 	},
 	mapPlaceholder: {
 		flex: 1,
 		alignItems: 'center',
 		justifyContent: 'center',
-		backgroundColor: '#151a24',
+		backgroundColor: '#2A2A2A',
 	},
 	trackChip: {
 		backgroundColor: '#F2C94C',
-		paddingHorizontal: 14,
-		paddingVertical: 8,
+		paddingHorizontal: 16,
+		paddingVertical: 10,
 		borderRadius: 999,
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 6,
 	},
 	trackChipText: {
-		fontWeight: '700',
+		fontWeight: '900',
 		color: '#1A1A1A',
 		fontSize: 12,
 		textTransform: 'uppercase',
-		letterSpacing: 0.6,
+		letterSpacing: 1,
 	},
 	actionBtn: {
 		flex: 1,
 		borderRadius: 16,
-		paddingVertical: 14,
+		paddingVertical: 16,
 		paddingHorizontal: 18,
 		flexDirection: 'row',
 		alignItems: 'center',
@@ -415,15 +426,18 @@ const styles = StyleSheet.create({
 		gap: 8,
 	},
 	actionBtnPrimary: {
-		backgroundColor: '#F2C94C',
+		backgroundColor: '#FFFFFF',
 	},
 	actionBtnGhost: {
-		borderWidth: 1,
-		borderColor: '#2A313E',
+		borderWidth: 2,
+		borderColor: '#F2C94C',
+		backgroundColor: 'transparent',
 	},
 	actionBtnText: {
-		fontWeight: '700',
-		fontSize: 15,
+		fontWeight: '900',
+		fontSize: 14,
+		textTransform: 'uppercase',
+		letterSpacing: 1,
 	},
 	actionBtnTextDark: {
 		color: '#1A1A1A',
@@ -433,81 +447,27 @@ const styles = StyleSheet.create({
 	},
 	metricPill: {
 		flex: 1,
-		backgroundColor: '#161b24',
+		backgroundColor: '#2A2A2A',
 		borderRadius: 18,
 		padding: 16,
-		gap: 6,
+		gap: 8,
 		borderWidth: 1,
-		borderColor: '#232a37',
-	},
-	metricIconWrap: {
-		width: 34,
-		height: 34,
-		borderRadius: 17,
-		backgroundColor: '#F2C94C',
+		borderColor: '#3A3A3A',
 		alignItems: 'center',
-		justifyContent: 'center',
-		marginBottom: 6,
 	},
 	metricLabel: {
-		color: '#9098AA',
-		fontSize: 12,
+		color: '#D1D5DB',
+		fontSize: 10,
 		textTransform: 'uppercase',
-		letterSpacing: 0.6,
+		letterSpacing: 1,
+		fontWeight: '700',
 	},
 	metricValue: {
 		color: '#FFFFFF',
-		fontSize: 20,
+		fontSize: 24,
+		fontWeight: '900',
 	},
 });
 
-type ActionButtonProps = {
-	label: string;
-	icon: 'trips' | 'notifications';
-	onPress?: () => void;
-	variant: 'primary' | 'ghost';
-};
 
-function ActionButton({ label, icon, onPress, variant }: ActionButtonProps) {
-	return (
-		<Pressable
-			onPress={onPress}
-			disabled={!onPress}
-			style={[
-				styles.actionBtn,
-				variant === 'primary' ? styles.actionBtnPrimary : styles.actionBtnGhost,
-			]}
-		>
-			<IconSymbol
-				name={icon}
-				color={variant === 'primary' ? '#1A1A1A' : '#F2C94C'}
-				size={18}
-			/>
-			<ThemedText
-				style={[
-					styles.actionBtnText,
-					variant === 'primary' ? styles.actionBtnTextDark : styles.actionBtnTextLight,
-				]}
-			>
-				{label}
-			</ThemedText>
-		</Pressable>
-	);
-}
-
-type MetricPillProps = { label: string; value: string; icon: 'map' | 'trips' | 'notifications' };
-
-function MetricPill({ label, value, icon }: MetricPillProps) {
-	return (
-		<View style={styles.metricPill}>
-			<View style={styles.metricIconWrap}>
-				<IconSymbol name={icon} size={18} color="#1A1A1A" />
-			</View>
-			<ThemedText style={styles.metricLabel}>{label}</ThemedText>
-			<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-				{value}
-			</ThemedText>
-		</View>
-	);
-}
 

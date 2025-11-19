@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SafeAreaView, StyleSheet, View } from 'react-native';
+import { SafeAreaView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { router } from 'expo-router';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { api } from '@/lib/api';
@@ -18,11 +19,52 @@ export default function TrackScreen() {
 	const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 	const region = useMemo(() => {
-		const last = points[points.length - 1];
-		return last
-			? { latitude: last.latitude, longitude: last.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }
-			: undefined;
-	}, [points]);
+		if (!trip) return undefined;
+		
+		const allPoints: { latitude: number; longitude: number }[] = [];
+		
+		// Add warehouse locations
+		if (trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude) {
+			allPoints.push({
+				latitude: trip.origin_warehouse.latitude,
+				longitude: trip.origin_warehouse.longitude,
+			});
+		}
+		if (trip.destination_warehouse?.latitude && trip.destination_warehouse?.longitude) {
+			allPoints.push({
+				latitude: trip.destination_warehouse.latitude,
+				longitude: trip.destination_warehouse.longitude,
+			});
+		}
+		
+		// Add GPS points
+		allPoints.push(...points);
+		
+		// If no points, use default Vietnam center
+		if (allPoints.length === 0) {
+			return {
+				latitude: 10.8231,
+				longitude: 106.6297,
+				latitudeDelta: 0.1,
+				longitudeDelta: 0.1,
+			};
+		}
+		
+		// Calculate bounds
+		const lats = allPoints.map(p => p.latitude);
+		const lngs = allPoints.map(p => p.longitude);
+		const minLat = Math.min(...lats);
+		const maxLat = Math.max(...lats);
+		const minLng = Math.min(...lngs);
+		const maxLng = Math.max(...lngs);
+		
+		return {
+			latitude: (minLat + maxLat) / 2,
+			longitude: (minLng + maxLng) / 2,
+			latitudeDelta: Math.max(maxLat - minLat, 0.01) * 1.5,
+			longitudeDelta: Math.max(maxLng - minLng, 0.01) * 1.5,
+		};
+	}, [trip, points]);
 
 	const polylinePoints = useMemo(
 		() => points.map(({ latitude, longitude }) => ({ latitude, longitude })),
@@ -31,7 +73,7 @@ export default function TrackScreen() {
 
 	const lastUpdate = useMemo(() => {
 		const latest = points[points.length - 1];
-		return latest?.timestamp ? new Date(latest.timestamp) : undefined;
+		return latest?.timestamp ? new Date(latest.timestamp) : undefined; 	
 	}, [points]);
 
 	const distanceKm = useMemo(() => pathDistanceKm(points), [points]);
@@ -109,10 +151,41 @@ export default function TrackScreen() {
 				<View style={{ flex: 1 }}>
 					{region ? (
 						<MapView style={{ flex: 1 }} initialRegion={region} region={region}>
+							{/* Origin Warehouse */}
+							{trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude && (
+								<Marker
+									coordinate={{
+										latitude: trip.origin_warehouse.latitude,
+										longitude: trip.origin_warehouse.longitude,
+									}}
+									title="Kho đi"
+									description={trip.origin_warehouse.name}
+									pinColor="#F2C94C"
+								/>
+							)}
+							
+							{/* Destination Warehouse */}
+							{trip.destination_warehouse?.latitude && trip.destination_warehouse?.longitude && (
+								<Marker
+									coordinate={{
+										latitude: trip.destination_warehouse.latitude,
+										longitude: trip.destination_warehouse.longitude,
+									}}
+									title="Kho đến"
+									description={trip.destination_warehouse.name}
+									pinColor="#1ED760"
+								/>
+							)}
+							
+							{/* GPS Path & Current Location */}
 							{polylinePoints.length ? (
 								<>
 									<Polyline coordinates={polylinePoints} strokeColor="#F2C94C" strokeWidth={5} />
-									<Marker coordinate={polylinePoints[polylinePoints.length - 1]} title="Vị trí hiện tại" />
+									<Marker 
+										coordinate={polylinePoints[polylinePoints.length - 1]} 
+										title="Vị trí hiện tại"
+										pinColor="#FF5555"
+									/>
 								</>
 							) : null}
 						</MapView>
@@ -161,6 +234,22 @@ export default function TrackScreen() {
 									{points.length}
 								</ThemedText>
 							</View>
+						</View>
+						
+						{/* Action Buttons */}
+						<View style={styles.actionRow}>
+							<TouchableOpacity 
+								onPress={() => router.push(`/(driver)/trips/${trip.id}`)}
+								style={styles.actionBtn}
+							>
+								<ThemedText style={styles.actionBtnText}>📋 Chi tiết</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
+								onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
+								style={[styles.actionBtn, styles.actionBtnDanger]}
+							>
+								<ThemedText style={styles.actionBtnTextDanger}>⚠️ Báo sự cố</ThemedText>
+							</TouchableOpacity>
 						</View>
 					</View>
 				</View>
@@ -268,6 +357,36 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'center',
 		backgroundColor: '#050505',
+	},
+	actionRow: {
+		flexDirection: 'row',
+		gap: 12,
+		marginTop: 4,
+	},
+	actionBtn: {
+		flex: 1,
+		backgroundColor: '#F2C94C',
+		paddingVertical: 12,
+		paddingHorizontal: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+	},
+	actionBtnDanger: {
+		backgroundColor: 'rgba(245, 85, 85, 0.15)',
+		borderWidth: 1,
+		borderColor: '#F55555',
+	},
+	actionBtnText: {
+		color: '#1A1A1A',
+		fontSize: 13,
+		fontWeight: '700',
+		letterSpacing: 0.5,
+	},
+	actionBtnTextDanger: {
+		color: '#F55555',
+		fontSize: 13,
+		fontWeight: '700',
+		letterSpacing: 0.5,
 	},
 });
 

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.27:8080/api';
+const BASE_URL = 'http://192.168.1.119:8080/api';
 const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
@@ -93,5 +93,11 @@ export const api = {
 	},
 	async markAllNotificationsAsRead() {
 		return request<any>('/notifications/read-all', { method: 'POST' });
+	},
+	async changePassword(payload: { current_password: string; new_password: string }) {
+		return request<{ message: string }>('/auth/change-password', { 
+			method: 'POST', 
+			body: JSON.stringify(payload) 
+		});
 	},
 };

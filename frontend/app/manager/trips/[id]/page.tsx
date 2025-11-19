@@ -100,7 +100,29 @@ export default function TripDetailPage() {
           </button>
           <h1 className="text-3xl font-bold text-white dark:text-white">Chi tiết chuyến: {trip.trip_code}</h1>
         </div>
-        {getStatusBadge(trip.status)}
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => router.push(`/manager/trips/${tripId}/cargo`)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white font-medium transition-colors flex items-center gap-2"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+            Hàng hóa
+          </button>
+          {(trip.status === 'assigned' || trip.status === 'pending') && (
+            <button
+              onClick={() => router.push(`/manager/trips/${tripId}/edit`)}
+              className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-white font-medium transition-colors flex items-center gap-2"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              Chỉnh sửa
+            </button>
+          )}
+          {getStatusBadge(trip.status)}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

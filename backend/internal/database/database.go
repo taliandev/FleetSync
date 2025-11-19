@@ -419,6 +419,239 @@ func RunMigrations(db *sql.DB) error {
 	DROP TRIGGER IF EXISTS update_system_settings_updated_at ON system_settings;
 	CREATE TRIGGER update_system_settings_updated_at BEFORE UPDATE ON system_settings
 		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Products/Items for Inventory
+	CREATE TABLE IF NOT EXISTS products (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		name VARCHAR(255) NOT NULL,
+		code VARCHAR(100) UNIQUE NOT NULL,
+		description TEXT,
+		category VARCHAR(100),
+		unit VARCHAR(50) NOT NULL, -- 'piece', 'kg', 'liter', 'box', 'pallet'
+		unit_price DECIMAL(10,2),
+		min_stock_level INTEGER DEFAULT 0,
+		max_stock_level INTEGER,
+		status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'discontinued')),
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_products_code ON products(code);
+	CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
+	CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
+
+	DROP TRIGGER IF EXISTS update_products_updated_at ON products;
+	CREATE TRIGGER update_products_updated_at BEFORE UPDATE ON products
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Inventory Items (Stock per Warehouse)
+	CREATE TABLE IF NOT EXISTS inventory_items (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		warehouse_id UUID NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+		product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+		quantity INTEGER NOT NULL DEFAULT 0,
+		reserved_quantity INTEGER NOT NULL DEFAULT 0, -- Reserved for trips
+		available_quantity INTEGER GENERATED ALWAYS AS (quantity - reserved_quantity) STORED,
+		location VARCHAR(100), -- Shelf/bin location in warehouse
+		last_counted_at TIMESTAMP,
+		last_counted_by UUID REFERENCES users(id),
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(warehouse_id, product_id)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_inventory_warehouse ON inventory_items(warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_inventory_product ON inventory_items(product_id);
+	CREATE INDEX IF NOT EXISTS idx_inventory_quantity ON inventory_items(quantity);
+
+	DROP TRIGGER IF EXISTS update_inventory_items_updated_at ON inventory_items;
+	CREATE TRIGGER update_inventory_items_updated_at BEFORE UPDATE ON inventory_items
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Stock Movements (Transactions)
+	CREATE TABLE IF NOT EXISTS stock_movements (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		warehouse_id UUID NOT NULL REFERENCES warehouses(id),
+		product_id UUID NOT NULL REFERENCES products(id),
+		movement_type VARCHAR(20) NOT NULL CHECK (movement_type IN ('in', 'out', 'transfer', 'adjustment', 'return')),
+		quantity INTEGER NOT NULL,
+		from_warehouse_id UUID REFERENCES warehouses(id),
+		to_warehouse_id UUID REFERENCES warehouses(id),
+		trip_id UUID REFERENCES trips(id),
+		reference_number VARCHAR(100),
+		unit_cost DECIMAL(10,2),
+		total_cost DECIMAL(10,2),
+		reason TEXT,
+		notes TEXT,
+		created_by UUID NOT NULL REFERENCES users(id),
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_stock_movements_warehouse ON stock_movements(warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);
+	CREATE INDEX IF NOT EXISTS idx_stock_movements_type ON stock_movements(movement_type);
+	CREATE INDEX IF NOT EXISTS idx_stock_movements_trip ON stock_movements(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_stock_movements_date ON stock_movements(created_at);
+
+	-- Warehouse Capacity
+	DO $$
+	BEGIN
+		IF NOT EXISTS (
+			SELECT 1 FROM information_schema.columns 
+			WHERE table_name = 'warehouses' 
+			AND column_name = 'total_capacity'
+		) THEN
+			ALTER TABLE warehouses ADD COLUMN total_capacity DECIMAL(10,2);
+			ALTER TABLE warehouses ADD COLUMN capacity_unit VARCHAR(20) DEFAULT 'm3';
+			ALTER TABLE warehouses ADD COLUMN current_utilization DECIMAL(5,2) DEFAULT 0;
+		END IF;
+	END $$;
+
+	-- Warehouse Zones
+	CREATE TABLE IF NOT EXISTS warehouse_zones (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		warehouse_id UUID NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+		zone_name VARCHAR(100) NOT NULL,
+		zone_code VARCHAR(50) NOT NULL,
+		zone_type VARCHAR(50) NOT NULL, -- 'storage', 'loading', 'receiving', 'shipping', 'office'
+		capacity DECIMAL(10,2),
+		current_usage DECIMAL(10,2) DEFAULT 0,
+		status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'maintenance')),
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(warehouse_id, zone_code)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_warehouse_zones_warehouse ON warehouse_zones(warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_zones_type ON warehouse_zones(zone_type);
+
+	DROP TRIGGER IF EXISTS update_warehouse_zones_updated_at ON warehouse_zones;
+	CREATE TRIGGER update_warehouse_zones_updated_at BEFORE UPDATE ON warehouse_zones
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Warehouse Operations
+	CREATE TABLE IF NOT EXISTS warehouse_operations (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		warehouse_id UUID NOT NULL REFERENCES warehouses(id),
+		operation_type VARCHAR(50) NOT NULL, -- 'receiving', 'picking', 'packing', 'shipping', 'counting'
+		status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
+		trip_id UUID REFERENCES trips(id),
+		assigned_to UUID REFERENCES users(id),
+		priority VARCHAR(20) DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+		started_at TIMESTAMP,
+		completed_at TIMESTAMP,
+		notes TEXT,
+		created_by UUID NOT NULL REFERENCES users(id),
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_warehouse_operations_warehouse ON warehouse_operations(warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_operations_type ON warehouse_operations(operation_type);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_operations_status ON warehouse_operations(status);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_operations_trip ON warehouse_operations(trip_id);
+
+	DROP TRIGGER IF EXISTS update_warehouse_operations_updated_at ON warehouse_operations;
+	CREATE TRIGGER update_warehouse_operations_updated_at BEFORE UPDATE ON warehouse_operations
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Operation Items
+	CREATE TABLE IF NOT EXISTS operation_items (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		operation_id UUID NOT NULL REFERENCES warehouse_operations(id) ON DELETE CASCADE,
+		product_id UUID NOT NULL REFERENCES products(id),
+		quantity INTEGER NOT NULL,
+		location VARCHAR(100),
+		status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'picked', 'packed', 'shipped', 'received')),
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_operation_items_operation ON operation_items(operation_id);
+	CREATE INDEX IF NOT EXISTS idx_operation_items_product ON operation_items(product_id);
+
+	-- Warehouse Transfers
+	CREATE TABLE IF NOT EXISTS warehouse_transfers (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		transfer_number VARCHAR(100) UNIQUE NOT NULL,
+		from_warehouse_id UUID NOT NULL REFERENCES warehouses(id),
+		to_warehouse_id UUID NOT NULL REFERENCES warehouses(id),
+		status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'in_transit', 'completed', 'cancelled')),
+		trip_id UUID REFERENCES trips(id),
+		requested_by UUID NOT NULL REFERENCES users(id),
+		approved_by UUID REFERENCES users(id),
+		requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		approved_at TIMESTAMP,
+		shipped_at TIMESTAMP,
+		completed_at TIMESTAMP,
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_from ON warehouse_transfers(from_warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_to ON warehouse_transfers(to_warehouse_id);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_status ON warehouse_transfers(status);
+	CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_trip ON warehouse_transfers(trip_id);
+
+	DROP TRIGGER IF EXISTS update_warehouse_transfers_updated_at ON warehouse_transfers;
+	CREATE TRIGGER update_warehouse_transfers_updated_at BEFORE UPDATE ON warehouse_transfers
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Transfer Items
+	CREATE TABLE IF NOT EXISTS transfer_items (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		transfer_id UUID NOT NULL REFERENCES warehouse_transfers(id) ON DELETE CASCADE,
+		product_id UUID NOT NULL REFERENCES products(id),
+		quantity INTEGER NOT NULL,
+		received_quantity INTEGER DEFAULT 0,
+		status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'shipped', 'received', 'damaged')),
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_transfer_items_transfer ON transfer_items(transfer_id);
+	CREATE INDEX IF NOT EXISTS idx_transfer_items_product ON transfer_items(product_id);
+
+	-- Trip Cargo (Link between Trips and Products)
+	CREATE TABLE IF NOT EXISTS trip_cargo (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		trip_id UUID NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+		product_id UUID NOT NULL REFERENCES products(id),
+		quantity DECIMAL(10,2) NOT NULL,
+		unit VARCHAR(50) NOT NULL,
+		weight DECIMAL(10,2), -- Total weight in kg
+		volume DECIMAL(10,2), -- Total volume in m3
+		status VARCHAR(20) DEFAULT 'planned' CHECK (status IN ('planned', 'loaded', 'in_transit', 'delivered', 'cancelled')),
+		loaded_at TIMESTAMP,
+		delivered_at TIMESTAMP,
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_trip_cargo_trip ON trip_cargo(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_trip_cargo_product ON trip_cargo(product_id);
+	CREATE INDEX IF NOT EXISTS idx_trip_cargo_status ON trip_cargo(status);
+
+	DROP TRIGGER IF EXISTS update_trip_cargo_updated_at ON trip_cargo;
+	CREATE TRIGGER update_trip_cargo_updated_at BEFORE UPDATE ON trip_cargo
+		FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+	-- Add weight and volume to products for load calculation
+	DO $$
+	BEGIN
+		IF NOT EXISTS (
+			SELECT 1 FROM information_schema.columns 
+			WHERE table_name = 'products' 
+			AND column_name = 'weight_per_unit'
+		) THEN
+			ALTER TABLE products ADD COLUMN weight_per_unit DECIMAL(10,2); -- kg per unit
+			ALTER TABLE products ADD COLUMN volume_per_unit DECIMAL(10,2); -- m3 per unit
+		END IF;
+	END $$;
 	`
 
 	_, err := db.Exec(migrationSQL)

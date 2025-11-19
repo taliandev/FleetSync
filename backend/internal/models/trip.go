@@ -35,13 +35,25 @@ type Trip struct {
 }
 
 type CreateTripRequest struct {
-	VehicleID              uuid.UUID  `json:"vehicle_id" binding:"required"`
-	DriverID               uuid.UUID  `json:"driver_id" binding:"required"`
-	OriginWarehouseID      uuid.UUID  `json:"origin_warehouse_id" binding:"required"`
-	DestinationWarehouseID uuid.UUID  `json:"destination_warehouse_id" binding:"required"`
+	VehicleID              uuid.UUID   `json:"vehicle_id" binding:"required"`
+	DriverID               uuid.UUID   `json:"driver_id" binding:"required"`
+	OriginWarehouseID      uuid.UUID   `json:"origin_warehouse_id" binding:"required"`
+	DestinationWarehouseID uuid.UUID   `json:"destination_warehouse_id" binding:"required"`
+	RouteID                *uuid.UUID  `json:"route_id"`
+	ScheduledStartTime     string      `json:"scheduled_start_time" binding:"required"`
+	ScheduledEndTime       string      `json:"scheduled_end_time" binding:"required"`
+	Notes                  *string     `json:"notes"`
+	CargoItems             []CargoItem `json:"cargo_items"` // Optional cargo items - defined in cargo.go
+}
+
+type UpdateTripRequest struct {
+	VehicleID              *uuid.UUID `json:"vehicle_id"`
+	DriverID               *uuid.UUID `json:"driver_id"`
+	OriginWarehouseID      *uuid.UUID `json:"origin_warehouse_id"`
+	DestinationWarehouseID *uuid.UUID `json:"destination_warehouse_id"`
 	RouteID                *uuid.UUID `json:"route_id"`
-	ScheduledStartTime     *time.Time `json:"scheduled_start_time"`
-	ScheduledEndTime       *time.Time `json:"scheduled_end_time"`
+	ScheduledStartTime     string     `json:"scheduled_start_time"`
+	ScheduledEndTime       string     `json:"scheduled_end_time"`
 	Notes                  *string    `json:"notes"`
 }
 

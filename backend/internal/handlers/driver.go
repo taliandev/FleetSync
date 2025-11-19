@@ -511,7 +511,7 @@ func (h *DriverHandler) GetVehicleDrivers(c *gin.Context) {
 	}
 
 	query := `
-		SELECT d.id, d.full_name, d.phone, d.license_number, d.license_type, 
+		SELECT d.id, d.user_id, d.full_name, d.phone, d.license_number, d.license_type, 
 		       d.status, vd.role, vd.assigned_at
 		FROM drivers d
 		INNER JOIN vehicle_drivers vd ON d.id = vd.driver_id
@@ -527,24 +527,88 @@ func (h *DriverHandler) GetVehicleDrivers(c *gin.Context) {
 	defer rows.Close()
 
 	type DriverAssignment struct {
-		ID            uuid.UUID `json:"id"`
-		FullName      string    `json:"full_name"`
-		Phone         string    `json:"phone"`
-		LicenseNumber string    `json:"license_number"`
-		LicenseType   string    `json:"license_type"`
-		Status        string    `json:"status"`
-		Role          string    `json:"role"`
-		AssignedAt    time.Time `json:"assigned_at"`
+		ID            uuid.UUID  `json:"id"`
+		UserID        *uuid.UUID `json:"user_id"`
+		FullName      string     `json:"full_name"`
+		Phone         string     `json:"phone"`
+		LicenseNumber string     `json:"license_number"`
+		LicenseType   string     `json:"license_type"`
+		Status        string     `json:"status"`
+		Role          string     `json:"role"`
+		AssignedAt    time.Time  `json:"assigned_at"`
 	}
 
 	drivers := []DriverAssignment{}
 	for rows.Next() {
 		var driver DriverAssignment
-		err := rows.Scan(&driver.ID, &driver.FullName, &driver.Phone, &driver.LicenseNumber,
+		err := rows.Scan(&driver.ID, &driver.UserID, &driver.FullName, &driver.Phone, &driver.LicenseNumber,
 			&driver.LicenseType, &driver.Status, &driver.Role, &driver.AssignedAt)
 		if err != nil {
 			continue
 		}
+		drivers = append(drivers, driver)
+	}
+
+	c.JSON(http.StatusOK, drivers)
+}
+
+// GetDriversByVehicle retrieves drivers assigned to a specific vehicle
+func (h *DriverHandler) GetDriversByVehicle(c *gin.Context) {
+	vehicleID := c.Param("vehicle_id")
+	vehicleUUID, err := uuid.Parse(vehicleID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID xe không hợp lệ"})
+		return
+	}
+
+	query := `
+		SELECT 
+			d.id, d.user_id, d.full_name, d.phone, d.license_number, 
+			d.license_type, d.status, vd.role,
+			u.email
+		FROM drivers d
+		INNER JOIN vehicle_drivers vd ON d.id = vd.driver_id
+		LEFT JOIN users u ON d.user_id = u.id
+		WHERE vd.vehicle_id = $1
+		ORDER BY vd.role
+	`
+
+	rows, err := h.DB.Query(query, vehicleUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+	defer rows.Close()
+
+	drivers := []map[string]interface{}{}
+	for rows.Next() {
+		var driverID, userID uuid.UUID
+		var fullName, phone, licenseNumber, licenseType, status, role string
+		var email sql.NullString
+
+		err := rows.Scan(
+			&driverID, &userID, &fullName, &phone, &licenseNumber,
+			&licenseType, &status, &role, &email,
+		)
+		if err != nil {
+			continue
+		}
+
+		driver := map[string]interface{}{
+			"id":             driverID,
+			"user_id":        userID,
+			"full_name":      fullName,
+			"phone":          phone,
+			"license_number": licenseNumber,
+			"license_type":   licenseType,
+			"status":         status,
+			"role":           role,
+		}
+
+		if email.Valid {
+			driver["email"] = email.String
+		}
+
 		drivers = append(drivers, driver)
 	}
 

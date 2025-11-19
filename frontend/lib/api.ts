@@ -428,7 +428,209 @@ export const markAllNotificationsAsRead = async () => {
   return response.data
 }
 
+// Settings API
+export const getSettings = async (category?: string) => {
+  const response = await api.get('/settings', { params: category ? { category } : {} })
+  return response.data
+}
+
+export const getSettingByKey = async (key: string) => {
+  const response = await api.get(`/settings/${key}`)
+  return response.data
+}
+
+export const updateSetting = async (key: string, value: string) => {
+  const response = await api.put(`/settings/${key}`, { setting_value: value })
+  return response.data
+}
+
+export const updateSettings = async (settings: Record<string, string>) => {
+  const response = await api.put('/settings', { settings })
+  return response.data
+}
+
+export const resetSettings = async (category?: string) => {
+  const response = await api.post('/settings/reset', null, { params: category ? { category } : {} })
+  return response.data
+}
+
+// Products API
+export const getProducts = async (params?: { status?: string; category?: string; search?: string }) => {
+  const response = await api.get('/products', { params })
+  return response.data
+}
+
+export const getProduct = async (id: string) => {
+  const response = await api.get(`/products/${id}`)
+  return response.data
+}
+
+export const createProduct = async (data: any) => {
+  const response = await api.post('/products', data)
+  return response.data
+}
+
+export const updateProduct = async (id: string, data: any) => {
+  const response = await api.put(`/products/${id}`, data)
+  return response.data
+}
+
+export const deleteProduct = async (id: string) => {
+  const response = await api.delete(`/products/${id}`)
+  return response.data
+}
+
+export const getProductCategories = async () => {
+  const response = await api.get('/products/categories')
+  return response.data
+}
+
+// Inventory API
+export const getWarehouseInventory = async (warehouseId: string, params?: { low_stock?: boolean }) => {
+  const response = await api.get(`/warehouses/${warehouseId}/inventory`, { params })
+  return response.data
+}
+
+export const adjustStock = async (warehouseId: string, data: any) => {
+  const response = await api.post(`/warehouses/${warehouseId}/inventory/adjust`, data)
+  return response.data
+}
+
+export const cycleCount = async (warehouseId: string, data: any) => {
+  const response = await api.post(`/warehouses/${warehouseId}/inventory/count`, data)
+  return response.data
+}
+
+export const getStockMovements = async (params?: any) => {
+  const response = await api.get('/inventory/movements', { params })
+  return response.data
+}
+
+export const getLowStockItems = async () => {
+  const response = await api.get('/inventory/low-stock')
+  return response.data
+}
+
 export default api
 
 export { API_URL, WS_URL }
 
+
+
+// ============================================
+// PRODUCT & INVENTORY TYPES
+// ============================================
+
+export interface Product {
+  id: string
+  name: string
+  code: string
+  description?: string
+  category?: string
+  unit: string
+  unit_price?: number
+  weight_per_unit?: number
+  volume_per_unit?: number
+  min_stock_level: number
+  max_stock_level?: number
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface InventoryItem {
+  id: string
+  warehouse_id: string
+  product_id: string
+  quantity: number
+  reserved_quantity: number
+  available_quantity: number
+  location?: string
+  product?: Product
+}
+
+// ============================================
+// TRIP CARGO API (WMS + TMS Integration)
+// ============================================
+
+export interface CargoItem {
+  product_id: string
+  quantity: number
+  notes?: string
+}
+
+export interface TripCargo {
+  id: string
+  trip_id: string
+  product_id: string
+  quantity: number
+  unit: string
+  weight?: number
+  volume?: number
+  status: 'planned' | 'loaded' | 'in_transit' | 'delivered' | 'cancelled'
+  loaded_at?: string
+  delivered_at?: string
+  notes?: string
+  product?: {
+    id: string
+    name: string
+    code: string
+    unit: string
+    category?: string
+    weight_per_unit?: number
+    volume_per_unit?: number
+  }
+}
+
+export interface LoadSummary {
+  total_items: number
+  total_weight: number
+  total_volume: number
+  vehicle_capacity: number
+  load_percentage: number
+}
+
+// Get cargo items for a trip
+export const getTripCargo = async (tripId: string): Promise<TripCargo[]> => {
+  const response = await api.get(`/trips/${tripId}/cargo`)
+  return response.data
+}
+
+// Add cargo items to a trip
+export const addTripCargo = async (tripId: string, cargoItems: CargoItem[]) => {
+  const response = await api.post(`/trips/${tripId}/cargo`, { cargo_items: cargoItems })
+  return response.data
+}
+
+// Remove cargo item from trip
+export const removeTripCargo = async (tripId: string, cargoId: string) => {
+  const response = await api.delete(`/trips/${tripId}/cargo/${cargoId}`)
+  return response.data
+}
+
+// Update cargo status
+export const updateTripCargoStatus = async (tripId: string, cargoId: string, status: string) => {
+  const response = await api.patch(`/trips/${tripId}/cargo/${cargoId}/status`, { status })
+  return response.data
+}
+
+// Get trip load summary
+export const getTripLoadSummary = async (tripId: string): Promise<LoadSummary> => {
+  const response = await api.get(`/trips/${tripId}/load-summary`)
+  return response.data
+}
+
+// Create trip with cargo (enhanced)
+export const createTripWithCargo = async (data: {
+  vehicle_id: string
+  driver_id: string
+  origin_warehouse_id: string
+  destination_warehouse_id: string
+  scheduled_start_time: string
+  scheduled_end_time: string
+  notes?: string
+  cargo_items?: CargoItem[]
+}) => {
+  const response = await api.post('/trips', data)
+  return response.data
+}

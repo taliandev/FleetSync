@@ -36,6 +36,8 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	warehouseHandler := &handlers.WarehouseHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 	settingHandler := &handlers.SettingHandler{DB: db}
+	productHandler := &handlers.ProductHandler{DB: db}
+	inventoryHandler := &handlers.InventoryHandler{DB: db}
 
 	// Public routes
 	api := r.Group("/api")
@@ -54,7 +56,16 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/trips", tripHandler.GetTrips)
 		protected.GET("/trips/:id", tripHandler.GetTrip)
 		protected.POST("/trips", auth.RoleMiddleware("admin", "manager"), tripHandler.CreateTrip)
+		protected.PUT("/trips/:id", auth.RoleMiddleware("admin", "manager"), tripHandler.UpdateTrip)
+		protected.DELETE("/trips/:id", auth.RoleMiddleware("admin", "manager"), tripHandler.DeleteTrip)
 		protected.PATCH("/trips/:id/status", tripHandler.UpdateTripStatus)
+		
+		// Trip Cargo (WMS + TMS Integration)
+		protected.GET("/trips/:id/cargo", handlers.GetTripCargo(db))
+		protected.POST("/trips/:id/cargo", auth.RoleMiddleware("admin", "manager"), handlers.AddTripCargo(db))
+		protected.DELETE("/trips/:id/cargo/:cargoId", auth.RoleMiddleware("admin", "manager"), handlers.RemoveTripCargo(db))
+		protected.PATCH("/trips/:id/cargo/:cargoId/status", handlers.UpdateTripCargoStatus(db))
+		protected.GET("/trips/:id/load-summary", handlers.GetTripLoadSummary(db))
 
 		// GPS
 		protected.POST("/gps/locations", gpsHandler.CreateGPSLocation)
@@ -128,6 +139,21 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/warehouses", auth.RoleMiddleware("admin", "manager"), warehouseHandler.CreateWarehouse)
 		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.UpdateWarehouse)
 		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.DeleteWarehouse)
+
+		// Products (Admin and Manager)
+		protected.GET("/products", productHandler.GetProducts)
+		protected.GET("/products/categories", productHandler.GetProductCategories)
+		protected.GET("/products/:id", productHandler.GetProduct)
+		protected.POST("/products", auth.RoleMiddleware("admin", "manager"), productHandler.CreateProduct)
+		protected.PUT("/products/:id", auth.RoleMiddleware("admin", "manager"), productHandler.UpdateProduct)
+		protected.DELETE("/products/:id", auth.RoleMiddleware("admin"), productHandler.DeleteProduct)
+
+		// Inventory (Admin and Manager)
+		protected.GET("/warehouses/:id/inventory", inventoryHandler.GetInventoryByWarehouse)
+		protected.POST("/warehouses/:id/inventory/adjust", auth.RoleMiddleware("admin", "manager"), inventoryHandler.AdjustStock)
+		protected.POST("/warehouses/:id/inventory/count", auth.RoleMiddleware("admin", "manager"), inventoryHandler.CycleCount)
+		protected.GET("/inventory/movements", inventoryHandler.GetStockMovements)
+		protected.GET("/inventory/low-stock", inventoryHandler.GetLowStockItems)
 	}
 
 	// Health check

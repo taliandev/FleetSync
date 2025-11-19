@@ -275,40 +275,165 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		return
 	}
 
+	// Validate required fields
+	if req.VehicleID == uuid.Nil || req.DriverID == uuid.Nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Xe và tài xế là bắt buộc"})
+		return
+	}
+
+	if req.OriginWarehouseID == uuid.Nil || req.DestinationWarehouseID == uuid.Nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Kho xuất phát và kho đích là bắt buộc"})
+		return
+	}
+
+	if req.OriginWarehouseID == req.DestinationWarehouseID {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Kho xuất phát và kho đích phải khác nhau"})
+		return
+	}
+
+	// Validate scheduled times
+	// Parse datetime-local format (YYYY-MM-DDTHH:mm) from frontend
+	// Frontend sends local Vietnam time (GMT+7)
+	vietnamLoc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	
+	scheduledStart, err := time.ParseInLocation("2006-01-02T15:04", req.ScheduledStartTime, vietnamLoc)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian bắt đầu không hợp lệ"})
+		return
+	}
+
+	scheduledEnd, err := time.ParseInLocation("2006-01-02T15:04", req.ScheduledEndTime, vietnamLoc)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian kết thúc không hợp lệ"})
+		return
+	}
+
+	if scheduledEnd.Before(scheduledStart) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian kết thúc phải sau thời gian bắt đầu"})
+		return
+	}
+
+	if scheduledStart.Before(time.Now()) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian bắt đầu phải trong tương lai"})
+		return
+	}
+
+	// Check vehicle exists and is available
+	var vehicleStatus string
+	err = h.DB.QueryRow("SELECT status FROM vehicles WHERE id = $1", req.VehicleID).Scan(&vehicleStatus)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Xe không tồn tại"})
+		return
+	}
+	if vehicleStatus != "available" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Xe không khả dụng (trạng thái: %s)", vehicleStatus)})
+		return
+	}
+
+	// Check driver exists and is available
+	var driverStatus string
+	err = h.DB.QueryRow("SELECT status FROM drivers WHERE user_id = $1", req.DriverID).Scan(&driverStatus)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Tài xế không tồn tại"})
+		return
+	}
+	if driverStatus != "available" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Tài xế không khả dụng (trạng thái: %s)", driverStatus)})
+		return
+	}
+
+	// Check for vehicle conflicts (overlapping trips)
+	var conflictCount int
+	conflictQuery := `
+		SELECT COUNT(*) FROM trips 
+		WHERE vehicle_id = $1 
+		AND status IN ('assigned', 'in_progress')
+		AND (
+			(scheduled_start_time <= $2 AND scheduled_end_time >= $2)
+			OR (scheduled_start_time <= $3 AND scheduled_end_time >= $3)
+			OR (scheduled_start_time >= $2 AND scheduled_end_time <= $3)
+		)
+	`
+	h.DB.QueryRow(conflictQuery, req.VehicleID, scheduledStart, scheduledEnd).Scan(&conflictCount)
+	if conflictCount > 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Xe đã có lịch trình trùng với thời gian này"})
+		return
+	}
+
+	// Check for driver conflicts
+	h.DB.QueryRow(conflictQuery, req.DriverID, scheduledStart, scheduledEnd).Scan(&conflictCount)
+	if conflictCount > 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Tài xế đã có lịch trình trùng với thời gian này"})
+		return
+	}
+
+	// Check if driver is assigned to this vehicle
+	var assignedVehicleCount int
+	err = h.DB.QueryRow(`
+		SELECT COUNT(*) FROM vehicle_drivers vd
+		INNER JOIN drivers d ON vd.driver_id = d.id
+		WHERE d.user_id = $1 AND vd.vehicle_id = $2
+	`, req.DriverID, req.VehicleID).Scan(&assignedVehicleCount)
+	
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi kiểm tra phân công tài xế"})
+		return
+	}
+	
+	if assignedVehicleCount == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Tài xế chưa được phân công cho xe này"})
+		return
+	}
+
 	// Generate trip code
 	tripCode := fmt.Sprintf("TRIP-%d", time.Now().Unix())
 
+	// Calculate estimated distance and duration from route if provided
+	var estimatedDistance, estimatedDuration sql.NullFloat64
+	if req.RouteID != nil && *req.RouteID != uuid.Nil {
+		h.DB.QueryRow(`
+			SELECT distance_km, estimated_duration_minutes 
+			FROM routes WHERE id = $1
+		`, req.RouteID).Scan(&estimatedDistance, &estimatedDuration)
+	}
+
+	// Create trip
 	tripID := uuid.New()
 	query := `
 		INSERT INTO trips (id, trip_code, vehicle_id, driver_id, manager_id,
 		                  origin_warehouse_id, destination_warehouse_id, route_id, status,
-		                  scheduled_start_time, scheduled_end_time, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		                  scheduled_start_time, scheduled_end_time, 
+		                  estimated_distance, estimated_duration, notes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id, trip_code, created_at
 	`
 
 	var createdID uuid.UUID
 	var createdCode string
 	var createdAt time.Time
-	err := h.DB.QueryRow(query,
+	err = h.DB.QueryRow(query,
 		tripID, tripCode, req.VehicleID, req.DriverID, managerID,
 		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "assigned",
-		req.ScheduledStartTime, req.ScheduledEndTime, req.Notes,
+		scheduledStart, scheduledEnd, estimatedDistance, estimatedDuration, req.Notes,
 	).Scan(&createdID, &createdCode, &createdAt)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create trip"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể tạo chuyến đi"})
 		return
 	}
 
-	// Update vehicle status
+	// Update vehicle status to in_use
 	_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use', current_driver_id = $1 WHERE id = $2",
 		req.DriverID, req.VehicleID)
+
+	// Update driver status to on_trip
+	_, _ = h.DB.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", req.DriverID)
 
 	// Send notification to driver
 	_ = CreateNotification(h.DB, req.DriverID, "trip_assigned",
 		"Chuyến mới được giao",
-		fmt.Sprintf("Bạn được giao chuyến %s. Vui lòng xác nhận.", createdCode),
+		fmt.Sprintf("Bạn được giao chuyến %s. Thời gian xuất phát: %s", 
+			createdCode, scheduledStart.Format("15:04 02/01/2006")),
 		map[string]interface{}{
 			"trip_id":   createdID.String(),
 			"trip_code": createdCode,
@@ -318,25 +443,16 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		"id":         createdID,
 		"trip_code":  createdCode,
 		"created_at": createdAt,
+		"message":    "Tạo chuyến đi thành công",
 	})
 }
 
-// UpdateTripStatus updates trip status
+// UpdateTripStatus updates trip status with validation
 func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 	tripID := c.Param("id")
 	tripUUID, err := uuid.Parse(tripID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid trip ID"})
-		return
-	}
-
-	var vehicleID uuid.UUID
-	if err := h.DB.QueryRow("SELECT vehicle_id FROM trips WHERE id = $1", tripUUID).Scan(&vehicleID); err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load trip"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
 		return
 	}
 
@@ -346,24 +462,275 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 		return
 	}
 
+	// Get current trip data
+	var currentStatus string
+	var vehicleID, driverID, originWarehouseID, destWarehouseID uuid.UUID
+	var tripCode string
+	err = h.DB.QueryRow(`
+		SELECT status, vehicle_id, driver_id, trip_code, origin_warehouse_id, destination_warehouse_id
+		FROM trips WHERE id = $1
+	`, tripUUID).Scan(&currentStatus, &vehicleID, &driverID, &tripCode, &originWarehouseID, &destWarehouseID)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+
+	// Validate status transitions
+	validTransitions := map[string][]string{
+		"assigned":    {"in_progress", "cancelled"},
+		"in_progress": {"completed", "cancelled"},
+		"completed":   {},
+		"cancelled":   {},
+	}
+
+	allowedStatuses, exists := validTransitions[currentStatus]
+	if !exists {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Trạng thái hiện tại không hợp lệ"})
+		return
+	}
+
+	isValidTransition := false
+	for _, allowed := range allowedStatuses {
+		if req.Status == allowed {
+			isValidTransition = true
+			break
+		}
+	}
+
+	if !isValidTransition {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": fmt.Sprintf("Không thể chuyển từ trạng thái '%s' sang '%s'", currentStatus, req.Status),
+		})
+		return
+	}
+
 	userRole, _ := c.Get("user_role")
+	userID, _ := c.Get("user_id")
 	now := time.Now()
 
+	// Check permissions
+	if userRole == "driver" {
+		// Driver can only start and complete their own trips
+		if userID.(uuid.UUID) != driverID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Bạn không có quyền cập nhật chuyến này"})
+			return
+		}
+		if req.Status != "in_progress" && req.Status != "completed" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Tài xế chỉ có thể bắt đầu hoặc hoàn thành chuyến"})
+			return
+		}
+	}
+
+	// Build update query
 	query := "UPDATE trips SET status = $1, updated_at = CURRENT_TIMESTAMP"
 	args := []interface{}{req.Status}
 	argPos := 2
 
-	// Driver can only start/end trips
-	if userRole == "driver" {
-		if req.Status == "in_progress" {
-			query += fmt.Sprintf(", actual_start_time = $%d", argPos)
-			args = append(args, now)
-			argPos++
-		} else if req.Status == "completed" {
-			query += fmt.Sprintf(", actual_end_time = $%d", argPos)
-			args = append(args, now)
-			argPos++
+	// Update timestamps based on status
+	if req.Status == "in_progress" {
+		query += fmt.Sprintf(", actual_start_time = $%d", argPos)
+		args = append(args, now)
+		argPos++
+	} else if req.Status == "completed" {
+		query += fmt.Sprintf(", actual_end_time = $%d", argPos)
+		args = append(args, now)
+		argPos++
+	}
+
+	query += fmt.Sprintf(" WHERE id = $%d", argPos)
+	args = append(args, tripUUID)
+
+	// Execute update
+	result, err := h.DB.Exec(query, args...)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+
+	// Update related entities based on new status
+	switch req.Status {
+	case "in_progress":
+		// Keep vehicle and driver as in_use/on_trip
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", driverID)
+		
+		// Notify manager
+		var managerID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
+			_ = CreateNotification(h.DB, managerID, "trip",
+				"Chuyến đi đã bắt đầu",
+				fmt.Sprintf("Chuyến %s đã bắt đầu lúc %s", tripCode, now.Format("15:04 02/01/2006")),
+				map[string]interface{}{"trip_id": tripUUID.String()})
 		}
+
+	case "completed":
+		// Free up vehicle and driver
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
+		
+		// AUTO STOCK MOVEMENT - Process cargo delivery
+		h.processCargoDelivery(tripUUID, originWarehouseID, destWarehouseID, userID.(uuid.UUID))
+		
+		// Notify manager
+		var managerID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
+			_ = CreateNotification(h.DB, managerID, "trip",
+				"Chuyến đi hoàn thành",
+				fmt.Sprintf("Chuyến %s đã hoàn thành lúc %s", tripCode, now.Format("15:04 02/01/2006")),
+				map[string]interface{}{"trip_id": tripUUID.String()})
+		}
+
+	case "cancelled":
+		// Free up vehicle and driver
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
+		
+		// Notify both driver and manager
+		_ = CreateNotification(h.DB, driverID, "trip",
+			"Chuyến đi bị hủy",
+			fmt.Sprintf("Chuyến %s đã bị hủy", tripCode),
+			map[string]interface{}{"trip_id": tripUUID.String()})
+		
+		var managerID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
+			_ = CreateNotification(h.DB, managerID, "trip",
+				"Chuyến đi bị hủy",
+				fmt.Sprintf("Chuyến %s đã bị hủy", tripCode),
+				map[string]interface{}{"trip_id": tripUUID.String()})
+		}
+	}
+
+	statusLabels := map[string]string{
+		"assigned":    "Đã gán",
+		"in_progress": "Đang thực hiện",
+		"completed":   "Hoàn thành",
+		"cancelled":   "Đã hủy",
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": fmt.Sprintf("Đã cập nhật trạng thái thành '%s'", statusLabels[req.Status]),
+		"status":  req.Status,
+	})
+}
+
+// UpdateTrip updates trip details (Manager/Admin only)
+func (h *TripHandler) UpdateTrip(c *gin.Context) {
+	tripID := c.Param("id")
+	tripUUID, err := uuid.Parse(tripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
+		return
+	}
+
+	// Check if trip exists and get current status
+	var currentStatus string
+	err = h.DB.QueryRow("SELECT status FROM trips WHERE id = $1", tripUUID).Scan(&currentStatus)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+
+	// Only allow updates for pending or assigned trips
+	if currentStatus != "assigned" && currentStatus != "pending" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Chỉ có thể chỉnh sửa chuyến ở trạng thái 'Chờ xử lý' hoặc 'Đã gán'"})
+		return
+	}
+
+	var req models.UpdateTripRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Validate scheduled times if provided
+	if req.ScheduledStartTime != "" && req.ScheduledEndTime != "" {
+		// Parse datetime-local format from frontend (Vietnam timezone)
+		vietnamLoc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+		
+		scheduledStart, err := time.ParseInLocation("2006-01-02T15:04", req.ScheduledStartTime, vietnamLoc)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian bắt đầu không hợp lệ"})
+			return
+		}
+
+		scheduledEnd, err := time.ParseInLocation("2006-01-02T15:04", req.ScheduledEndTime, vietnamLoc)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian kết thúc không hợp lệ"})
+			return
+		}
+
+		if scheduledEnd.Before(scheduledStart) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Thời gian kết thúc phải sau thời gian bắt đầu"})
+			return
+		}
+	}
+
+	// Build update query dynamically
+	query := "UPDATE trips SET updated_at = CURRENT_TIMESTAMP"
+	args := []interface{}{}
+	argPos := 1
+
+	if req.VehicleID != nil && *req.VehicleID != uuid.Nil {
+		query += fmt.Sprintf(", vehicle_id = $%d", argPos)
+		args = append(args, *req.VehicleID)
+		argPos++
+	}
+
+	if req.DriverID != nil && *req.DriverID != uuid.Nil {
+		query += fmt.Sprintf(", driver_id = $%d", argPos)
+		args = append(args, *req.DriverID)
+		argPos++
+	}
+
+	if req.OriginWarehouseID != nil && *req.OriginWarehouseID != uuid.Nil {
+		query += fmt.Sprintf(", origin_warehouse_id = $%d", argPos)
+		args = append(args, *req.OriginWarehouseID)
+		argPos++
+	}
+
+	if req.DestinationWarehouseID != nil && *req.DestinationWarehouseID != uuid.Nil {
+		query += fmt.Sprintf(", destination_warehouse_id = $%d", argPos)
+		args = append(args, *req.DestinationWarehouseID)
+		argPos++
+	}
+
+	if req.RouteID != nil {
+		query += fmt.Sprintf(", route_id = $%d", argPos)
+		args = append(args, *req.RouteID)
+		argPos++
+	}
+
+	if req.ScheduledStartTime != "" {
+		query += fmt.Sprintf(", scheduled_start_time = $%d", argPos)
+		args = append(args, req.ScheduledStartTime)
+		argPos++
+	}
+
+	if req.ScheduledEndTime != "" {
+		query += fmt.Sprintf(", scheduled_end_time = $%d", argPos)
+		args = append(args, req.ScheduledEndTime)
+		argPos++
+	}
+
+	if req.Notes != nil {
+		query += fmt.Sprintf(", notes = $%d", argPos)
+		args = append(args, *req.Notes)
+		argPos++
 	}
 
 	query += fmt.Sprintf(" WHERE id = $%d", argPos)
@@ -371,47 +738,168 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 
 	result, err := h.DB.Exec(query, args...)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật chuyến đi"})
 		return
 	}
 
 	rowsAffected, _ := result.RowsAffected()
 	if rowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
 		return
 	}
 
-	switch req.Status {
-	case "completed", "cancelled":
-		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
-		
-		// Send notification to managers
-		var tripCode string
-		var driverID uuid.UUID
-		h.DB.QueryRow("SELECT trip_code, driver_id FROM trips WHERE id = $1", tripUUID).Scan(&tripCode, &driverID)
-		
-		managerRows, err := h.DB.Query("SELECT id FROM users WHERE role = 'manager'")
-		if err == nil {
-			defer managerRows.Close()
-			for managerRows.Next() {
-				var managerID uuid.UUID
-				if err := managerRows.Scan(&managerID); err == nil {
-					notifData := map[string]interface{}{
-						"trip_id": tripUUID,
-					}
-					title := "Chuyến đi hoàn thành"
-					message := fmt.Sprintf("Chuyến %s đã hoàn thành.", tripCode)
-					if req.Status == "cancelled" {
-						title = "Chuyến đi bị hủy"
-						message = fmt.Sprintf("Chuyến %s đã bị hủy.", tripCode)
-					}
-					_ = CreateNotification(h.DB, managerID, "trip", title, message, notifData)
-				}
-			}
-		}
-	case "in_progress", "assigned":
-		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
+	c.JSON(http.StatusOK, gin.H{"message": "Cập nhật chuyến đi thành công"})
+}
+
+// DeleteTrip deletes a trip (Manager/Admin only)
+func (h *TripHandler) DeleteTrip(c *gin.Context) {
+	tripID := c.Param("id")
+	tripUUID, err := uuid.Parse(tripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
+		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Trip status updated"})
+	// Check if trip exists and get status
+	var status string
+	var vehicleID, driverID uuid.UUID
+	err = h.DB.QueryRow(`
+		SELECT status, vehicle_id, driver_id 
+		FROM trips WHERE id = $1
+	`, tripUUID).Scan(&status, &vehicleID, &driverID)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+
+	// Only allow deletion of pending or cancelled trips
+	if status != "pending" && status != "cancelled" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Chỉ có thể xóa chuyến ở trạng thái 'Chờ xử lý' hoặc 'Đã hủy'"})
+		return
+	}
+
+	// Delete the trip
+	result, err := h.DB.Exec("DELETE FROM trips WHERE id = $1", tripUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể xóa chuyến đi"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+
+	// Free up resources if needed
+	if status == "assigned" {
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Xóa chuyến đi thành công"})
+}
+
+
+// processCargoDelivery handles automatic stock movement when trip is completed
+func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWarehouseID, userID uuid.UUID) error {
+	// Get all cargo items for this trip
+	rows, err := h.DB.Query(`
+		SELECT id, product_id, quantity, unit
+		FROM trip_cargo
+		WHERE trip_id = $1 AND status != 'cancelled'
+	`, tripID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	tx, err := h.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for rows.Next() {
+		var cargoID, productID uuid.UUID
+		var quantity float64
+		var unit string
+
+		if err := rows.Scan(&cargoID, &productID, &quantity, &unit); err != nil {
+			continue
+		}
+
+		// 1. Reduce stock from origin warehouse
+		_, err = tx.Exec(`
+			UPDATE inventory_items
+			SET quantity = quantity - $1,
+			    reserved_quantity = reserved_quantity - $1
+			WHERE warehouse_id = $2 AND product_id = $3
+		`, int(quantity), originWarehouseID, productID)
+		if err != nil {
+			continue
+		}
+
+		// 2. Create stock movement OUT record
+		_, err = tx.Exec(`
+			INSERT INTO stock_movements (
+				id, warehouse_id, product_id, movement_type, quantity,
+				from_warehouse_id, to_warehouse_id, trip_id,
+				reference_number, reason, created_by
+			) VALUES ($1, $2, $3, 'out', $4, $5, $6, $7, $8, $9, $10)
+		`, uuid.New(), originWarehouseID, productID, int(quantity),
+			originWarehouseID, destWarehouseID, tripID,
+			fmt.Sprintf("TRIP-%s", tripID.String()[:8]),
+			"Automatic stock movement - Trip completed", userID)
+
+		// 3. Increase stock at destination warehouse
+		// Check if inventory item exists
+		var existingID uuid.UUID
+		err = tx.QueryRow(`
+			SELECT id FROM inventory_items
+			WHERE warehouse_id = $1 AND product_id = $2
+		`, destWarehouseID, productID).Scan(&existingID)
+
+		if err == sql.ErrNoRows {
+			// Create new inventory item
+			_, err = tx.Exec(`
+				INSERT INTO inventory_items (
+					id, warehouse_id, product_id, quantity, reserved_quantity
+				) VALUES ($1, $2, $3, $4, 0)
+			`, uuid.New(), destWarehouseID, productID, int(quantity))
+		} else {
+			// Update existing inventory
+			_, err = tx.Exec(`
+				UPDATE inventory_items
+				SET quantity = quantity + $1
+				WHERE warehouse_id = $2 AND product_id = $3
+			`, int(quantity), destWarehouseID, productID)
+		}
+
+		// 4. Create stock movement IN record
+		_, err = tx.Exec(`
+			INSERT INTO stock_movements (
+				id, warehouse_id, product_id, movement_type, quantity,
+				from_warehouse_id, to_warehouse_id, trip_id,
+				reference_number, reason, created_by
+			) VALUES ($1, $2, $3, 'in', $4, $5, $6, $7, $8, $9, $10)
+		`, uuid.New(), destWarehouseID, productID, int(quantity),
+			originWarehouseID, destWarehouseID, tripID,
+			fmt.Sprintf("TRIP-%s", tripID.String()[:8]),
+			"Automatic stock movement - Trip completed", userID)
+
+		// 5. Update cargo status to delivered
+		_, err = tx.Exec(`
+			UPDATE trip_cargo
+			SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP
+			WHERE id = $1
+		`, cargoID)
+	}
+
+	return tx.Commit()
 }
