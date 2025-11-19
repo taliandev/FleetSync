@@ -75,7 +75,9 @@ export default function TripCargoSelector({
 
   const getLoadPercentage = () => {
     if (!vehicleCapacity) return 0
-    return (getTotalWeight() / vehicleCapacity) * 100
+    const totalWeightKg = getTotalWeight()
+    const vehicleCapacityKg = vehicleCapacity * 1000 // Convert tons to kg
+    return (totalWeightKg / vehicleCapacityKg) * 100
   }
 
   const handleAddCargo = () => {
@@ -133,7 +135,7 @@ export default function TripCargoSelector({
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm text-gray-300">Tải trọng</span>
             <span className={`text-sm font-medium ${isOverCapacity ? 'text-red-400' : 'text-white'}`}>
-              {getTotalWeight().toFixed(1)} / {vehicleCapacity} kg
+              {getTotalWeight().toFixed(0)} kg / {vehicleCapacity} tấn ({(getTotalWeight() / 1000).toFixed(2)} tấn)
             </span>
           </div>
           <div className="w-full bg-gray-600 rounded-full h-2">

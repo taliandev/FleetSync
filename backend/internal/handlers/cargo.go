@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -182,12 +183,15 @@ func AddTripCargo(db *sql.DB) gin.HandlerFunc {
 			})
 		}
 
-		// Check vehicle capacity
-		if totalWeight > payloadCapacity {
+		// Check vehicle capacity (convert tons to kg)
+		payloadCapacityKg := payloadCapacity * 1000 // Convert tons to kg
+		if totalWeight > payloadCapacityKg {
 			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "Total weight exceeds vehicle capacity",
-				"total_weight": totalWeight,
-				"vehicle_capacity": payloadCapacity,
+				"error": fmt.Sprintf("Tổng trọng lượng (%.0f kg / %.2f tấn) vượt quá tải trọng xe (%.2f tấn)", 
+					totalWeight, totalWeight/1000, payloadCapacity),
+				"total_weight_kg": totalWeight,
+				"total_weight_tons": totalWeight / 1000,
+				"vehicle_capacity_tons": payloadCapacity,
 			})
 			return
 		}
@@ -333,9 +337,19 @@ func GetTripLoadSummary(db *sql.DB) gin.HandlerFunc {
 		}
 
 		if summary.VehicleCapacity > 0 {
-			summary.LoadPercentage = (summary.TotalWeight / summary.VehicleCapacity) * 100
+			// Convert vehicle capacity from tons to kg for comparison
+			vehicleCapacityKg := summary.VehicleCapacity * 1000
+			summary.LoadPercentage = (summary.TotalWeight / vehicleCapacityKg) * 100
 		}
 
-		c.JSON(http.StatusOK, summary)
+		c.JSON(http.StatusOK, gin.H{
+			"total_items": summary.TotalItems,
+			"total_weight_kg": summary.TotalWeight,
+			"total_weight_tons": summary.TotalWeight / 1000,
+			"total_volume": summary.TotalVolume,
+			"vehicle_capacity_tons": summary.VehicleCapacity,
+			"vehicle_capacity_kg": summary.VehicleCapacity * 1000,
+			"load_percentage": summary.LoadPercentage,
+		})
 	}
 }

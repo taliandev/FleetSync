@@ -58,15 +58,15 @@ export default function ProfileScreen() {
 				<View style={styles.section}>
 					<ThemedText style={styles.sectionTitle}>Cài đặt</ThemedText>
 					<View style={styles.card}>
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/edit-profile')}>
 							<ThemedText style={styles.actionText}>Thông tin cá nhân</ThemedText>
 						</TouchableOpacity>
 						<View style={styles.divider} />
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/change-password')}>
 							<ThemedText style={styles.actionText}>Đổi mật khẩu</ThemedText>
 						</TouchableOpacity>
 						<View style={styles.divider} />
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/notifications')}>
 							<ThemedText style={styles.actionText}>Thông báo</ThemedText>
 						</TouchableOpacity>
 					</View>
@@ -76,15 +76,15 @@ export default function ProfileScreen() {
 				<View style={styles.section}>
 					<ThemedText style={styles.sectionTitle}>Hỗ trợ</ThemedText>
 					<View style={styles.card}>
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/help')}>
 							<ThemedText style={styles.actionText}>Trung tâm trợ giúp</ThemedText>
 						</TouchableOpacity>
 						<View style={styles.divider} />
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/terms')}>
 							<ThemedText style={styles.actionText}>Điều khoản sử dụng</ThemedText>
 						</TouchableOpacity>
 						<View style={styles.divider} />
-						<TouchableOpacity style={styles.actionItem}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/privacy')}>
 							<ThemedText style={styles.actionText}>Chính sách bảo mật</ThemedText>
 						</TouchableOpacity>
 					</View>

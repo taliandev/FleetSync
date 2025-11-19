@@ -184,16 +184,35 @@ export default function CreateTripPage() {
       return
     }
 
+    // Validate cargo items
+    if (cargoItems.length === 0) {
+      error('Vui lòng chọn ít nhất 1 mặt hàng để vận chuyển')
+      return
+    }
+
+    // Check for duplicate products
+    const productIds = cargoItems.map(item => item.product_id)
+    const uniqueProductIds = new Set(productIds)
+    if (productIds.length !== uniqueProductIds.size) {
+      error('Không được chọn trùng sản phẩm')
+      return
+    }
+
     setSubmitting(true)
     try {
       const payload = {
         ...formData,
         route_id: formData.route_id || null,
-        cargo_items: cargoItems.length > 0 ? cargoItems : undefined,
+        cargo_items: cargoItems,
       }
       
       const result = await createTripWithCargo(payload)
-      success(`Tạo chuyến ${result.trip_code} thành công${cargoItems.length > 0 ? ` với ${cargoItems.length} mặt hàng` : ''}`)
+      
+      const successMsg = result.cargo_count 
+        ? `Tạo chuyến ${result.trip_code} thành công với ${result.cargo_count} mặt hàng${result.total_weight ? ` (${result.total_weight.toFixed(1)} kg)` : ''}`
+        : `Tạo chuyến ${result.trip_code} thành công`
+      
+      success(successMsg)
       
       setTimeout(() => {
         router.push('/manager/trips')
@@ -402,12 +421,45 @@ export default function CreateTripPage() {
 
           {/* Cargo Selection */}
           {formData.origin_warehouse_id && (
-            <div className="bg-gray-800/50 rounded-lg p-6 border border-gray-700">
+            <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-6 border-2 border-blue-200 dark:border-blue-800">
+              <div className="flex items-start gap-3 mb-4">
+                <svg className="w-6 h-6 text-blue-600 dark:text-blue-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                </svg>
+                <div className="flex-1">
+                  <h3 className="text-lg font-semibold text-blue-900 dark:text-blue-300 mb-1">
+                    Hàng hóa vận chuyển <span className="text-red-500">*</span>
+                  </h3>
+                  <p className="text-sm text-blue-700 dark:text-blue-400">
+                    Chọn sản phẩm từ kho xuất phát để vận chuyển. Hệ thống sẽ tự động đặt trước hàng hóa.
+                  </p>
+                </div>
+              </div>
               <TripCargoSelector
                 warehouseId={formData.origin_warehouse_id}
                 vehicleCapacity={selectedVehicleCapacity}
                 onCargoChange={setCargoItems}
               />
+              {cargoItems.length === 0 && (
+                <div className="mt-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                  <p className="text-sm text-yellow-800 dark:text-yellow-400 flex items-center gap-2">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    Vui lòng chọn ít nhất 1 mặt hàng để tạo chuyến
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+          {!formData.origin_warehouse_id && (
+            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
+              <div className="flex items-center gap-3 text-gray-500 dark:text-gray-400">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                </svg>
+                <p className="text-sm">Chọn kho xuất phát để xem danh sách hàng hóa</p>
+              </div>
             </div>
           )}
 

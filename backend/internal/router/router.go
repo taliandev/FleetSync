@@ -150,6 +150,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 
 		// Inventory (Admin and Manager)
 		protected.GET("/warehouses/:id/inventory", inventoryHandler.GetInventoryByWarehouse)
+		protected.POST("/warehouses/:id/inventory", auth.RoleMiddleware("admin", "manager"), inventoryHandler.AddInventoryItem)
 		protected.POST("/warehouses/:id/inventory/adjust", auth.RoleMiddleware("admin", "manager"), inventoryHandler.AdjustStock)
 		protected.POST("/warehouses/:id/inventory/count", auth.RoleMiddleware("admin", "manager"), inventoryHandler.CycleCount)
 		protected.GET("/inventory/movements", inventoryHandler.GetStockMovements)

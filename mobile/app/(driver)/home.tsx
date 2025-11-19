@@ -2,63 +2,57 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
 	ActivityIndicator,
 	ScrollView,
-	SafeAreaView,
 	StyleSheet,
 	View,
-	Pressable,
+	TouchableOpacity,
+	RefreshControl,
 } from 'react-native';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { router } from 'expo-router';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { api } from '@/lib/api';
 import { pathDistanceKm } from '@/utils/geo';
 import { useFocusEffect } from '@react-navigation/native';
-// eslint-disable-next-line import/no-unresolved
-import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '@/store/auth';
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
 
 export default function DriverHome() {
-	const scheme = useColorScheme() ?? 'light';
 	const { user } = useAuth();
 	const [trip, setTrip] = useState<any | null>(null);
 	const [points, setPoints] = useState<TracePoint[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [refreshing, setRefreshing] = useState(false);
 	const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-	const region: any | null = useMemo(() => {
-		if (points.length === 0) return null;
-		const p = points[points.length - 1];
-		return { latitude: p.latitude, longitude: p.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 };
-	}, [points]);
 
-	const polylinePoints = useMemo(
-		() => points.map(({ latitude, longitude }) => ({ latitude, longitude })),
-		[points]
-	);
 
 	const lastUpdate = useMemo(() => {
 		const latest = points[points.length - 1];
 		return latest?.timestamp ? new Date(latest.timestamp) : undefined;
 	}, [points]);
 
+	const distanceKm = useMemo(() => pathDistanceKm(points), [points]);
+
 	async function loadCurrentTrip() {
-		const list = await api.getMyTrips({ status: 'in_progress' });
-		const t = (list as any[])[0] ?? null;
-		if (!t) {
-			setTrip(null);
-			setPoints([]);
+		try {
+			const list = await api.getMyTrips({ status: 'in_progress' });
+			const t = (list as any[])[0] ?? null;
+			if (!t) {
+				setTrip(null);
+				setPoints([]);
+				setLoading(false);
+				return;
+			}
+			setTrip(t);
+			const gps = await api.getTripLocations(t.id);
+			setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+		} catch (error) {
+			console.error('Failed to load trip:', error);
+		} finally {
 			setLoading(false);
-			return;
+			setRefreshing(false);
 		}
-		setTrip(t);
-		const gps = await api.getTripLocations(t.id);
-		setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
-		setLoading(false);
 	}
 
 	useEffect(() => {
@@ -71,7 +65,6 @@ export default function DriverHome() {
 
 	useFocusEffect(
 		React.useCallback(() => {
-			// Refresh when returning to Home
 			loadCurrentTrip();
 			return () => {};
 		}, [])
@@ -79,7 +72,6 @@ export default function DriverHome() {
 
 	useEffect(() => {
 		if (!trip) return;
-		// Poll GPS every 15s
 		timerRef.current = setInterval(async () => {
 			const gps = await api.getTripLocations(trip.id);
 			setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
@@ -89,385 +81,432 @@ export default function DriverHome() {
 		};
 	}, [trip]);
 
-	const distanceKm = useMemo(() => pathDistanceKm(points), [points]);
-	const progress = useMemo(() => {
-		if (!trip?.scheduled_start_time || !trip?.scheduled_end_time) return undefined;
-		const start = new Date(trip.scheduled_start_time).getTime();
-		const end = new Date(trip.scheduled_end_time).getTime();
-		const now = Date.now();
-		if (end <= start) return undefined;
-		return Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100));
-	}, [trip]);
+	const onRefresh = () => {
+		setRefreshing(true);
+		loadCurrentTrip();
+	};
 
 	if (loading) {
 		return (
-			<ThemedView style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-				<ActivityIndicator color={Colors[scheme].tint} />
+			<ThemedView style={styles.center}>
+				<ActivityIndicator color="#F2C94C" size="large" />
 			</ThemedView>
 		);
 	}
 
-	return (
-		<ThemedView style={styles.screen}>
-			<SafeAreaView style={{ flex: 1 }}>
-				<ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-					{/* Hero Card - Simplified */}
-					<LinearGradient
-						colors={['#1F1F1F', '#151515']}
-						style={styles.heroCard}
-						start={{ x: 0, y: 0 }}
-						end={{ x: 1, y: 1 }}
-					>
-						<View style={styles.heroTopRow}>
-							<View>
-								<ThemedText type="subtitle" style={styles.heroGreeting}>
-									Xin chào, Driver
-								</ThemedText>
-								<ThemedText style={styles.heroSubtext}>
-									Sẵn sàng cho chuyến đi hôm nay
-								</ThemedText>
-							</View>
-							<View style={styles.statusBadge}>
-								<ThemedText style={styles.statusBadgeText}>
-									ĐANG VẬN CHUYỂN
-								</ThemedText>
-							</View>
-						</View>
-						
-						{/* Metrics - No Icons */}
-						<View style={styles.heroMetrics}>
-							<View style={styles.metricPill}>
-								<ThemedText style={styles.metricLabel}>ĐÃ ĐI</ThemedText>
-								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-									{distanceKm.toFixed(1)} km
-								</ThemedText>
-							</View>
-							<View style={styles.metricPill}>
-								<ThemedText style={styles.metricLabel}>TIẾN ĐỘ</ThemedText>
-								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-									{typeof progress === 'number' ? `${Math.round(progress)}%` : '0%'}
-								</ThemedText>
-							</View>
-							<View style={styles.metricPill}>
-								<ThemedText style={styles.metricLabel}>CẬP NHẬT</ThemedText>
-								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-									{lastUpdate
-										? `${lastUpdate.getHours().toString().padStart(2, '0')}:${lastUpdate
-												.getMinutes()
-												.toString()
-												.padStart(2, '0')}`
-										: '—'}
-								</ThemedText>
-							</View>
-						</View>
-					</LinearGradient>
-
-					{/* Trip Info Card - Simplified */}
-					<View style={styles.card}>
-						{/* Route Timeline */}
-						<View style={styles.timeline}>
-							<View style={styles.timelinePoint}>
-								<View style={styles.timelineDot} />
-								<View style={{ flex: 1 }}>
-									<ThemedText style={styles.timelineLabel}>ĐIỂM ĐI</ThemedText>
-									<ThemedText style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>
-										{trip?.origin_warehouse?.name ?? 'Dự kiến hoàn thành'}
-									</ThemedText>
-								</View>
-							</View>
-							<View style={styles.timelineConnector} />
-							<View style={styles.timelinePoint}>
-								<View style={[styles.timelineDot, { backgroundColor: '#F2C94C' }]} />
-								<View style={{ flex: 1 }}>
-									<ThemedText style={styles.timelineLabel}>ĐIỂM ĐẾN</ThemedText>
-									<ThemedText style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>
-										{trip?.destination_warehouse?.name ?? 'Dự kiến hoàn thành'}
-									</ThemedText>
-								</View>
-							</View>
-						</View>
-
-						{/* Progress Bar */}
-						<View style={styles.progressWrap}>
-							<View style={[styles.progressBar, { width: `${Math.round(progress ?? 100)}%` }]} />
-						</View>
-
-						{/* Action Buttons - No Icons */}
-						<View style={styles.actionRow}>
-							<Pressable
-								onPress={() => trip && router.push(`/(driver)/trips/${trip.id}`)}
-								style={[styles.actionBtn, styles.actionBtnPrimary]}
-							>
-								<ThemedText style={[styles.actionBtnText, styles.actionBtnTextDark]}>
-									Chi tiết
-								</ThemedText>
-							</Pressable>
-							<Pressable
-								onPress={() => trip && router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
-								style={[styles.actionBtn, styles.actionBtnGhost]}
-							>
-								<ThemedText style={[styles.actionBtnText, styles.actionBtnTextLight]}>
-									Báo sự cố
-								</ThemedText>
-							</Pressable>
-						</View>
+	// No active trip
+	if (!trip) {
+		return (
+			<ThemedView style={styles.container}>
+				<ScrollView 
+					contentContainerStyle={styles.scroll}
+					refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F2C94C" />}
+				>
+					<View style={styles.header}>
+						<ThemedText style={styles.greeting}>Xin chào, {user?.full_name || 'Driver'}</ThemedText>
+						<ThemedText style={styles.subtitle}>Chưa có chuyến đi nào đang thực hiện</ThemedText>
 					</View>
 
-					{/* Map Card - Simplified */}
-					<View style={styles.mapCard}>
-						<View style={styles.mapHeader}>
-							<View>
-								<ThemedText style={styles.mapSubtext}>
-									Cập nhật mỗi 15s · 0 điểm GPS
-								</ThemedText>
-							</View>
-							<Pressable
-								onPress={() => router.push('/(driver)/track' as any)}
-								style={styles.trackChip}
-							>
-								<ThemedText style={styles.trackChipText}>TRACK NGAY</ThemedText>
-							</Pressable>
-						</View>
-						<View style={styles.mapContainer}>
-							{region ? (
-								<MapView style={{ flex: 1 }} initialRegion={region} region={region}>
-									{polylinePoints.length ? (
-										<>
-											<Polyline coordinates={polylinePoints} strokeColor="#F2C94C" strokeWidth={5} />
-											<Marker
-												coordinate={polylinePoints[polylinePoints.length - 1]}
-												title="Vị trí hiện tại"
-											/>
-										</>
-									) : null}
-								</MapView>
-							) : (
-								<View style={styles.mapPlaceholder}>
-									<ThemedText>Chưa có dữ liệu GPS</ThemedText>
-								</View>
-							)}
-						</View>
+					<View style={styles.emptyCard}>
+						<ThemedText style={styles.emptyIcon}>📦</ThemedText>
+						<ThemedText style={styles.emptyTitle}>Không có chuyến đang chạy</ThemedText>
+						<ThemedText style={styles.emptyText}>
+							Bạn sẽ nhận được thông báo khi có chuyến đi mới được giao
+						</ThemedText>
+						<TouchableOpacity 
+							style={styles.emptyBtn}
+							onPress={() => router.push('/(driver)/trips' as any)}
+						>
+							<ThemedText style={styles.emptyBtnText}>Xem tất cả chuyến đi</ThemedText>
+						</TouchableOpacity>
 					</View>
 				</ScrollView>
-			</SafeAreaView>
+			</ThemedView>
+		);
+	}
+
+	// Active trip
+	return (
+		<ThemedView style={styles.container}>
+			<ScrollView 
+				contentContainerStyle={styles.scroll}
+				refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F2C94C" />}
+			>
+				{/* Header */}
+				<View style={styles.header}>
+					<ThemedText style={styles.greeting}>Xin chào, {user?.full_name || 'Driver'}</ThemedText>
+					<View style={styles.statusBadge}>
+						<View style={styles.statusDot} />
+						<ThemedText style={styles.statusText}>Đang vận chuyển</ThemedText>
+					</View>
+				</View>
+
+				{/* Trip Overview Card */}
+				<View style={styles.tripCard}>
+					<View style={styles.tripHeader}>
+						<ThemedText style={styles.tripCode}>{trip.trip_code || trip.id}</ThemedText>
+						<View style={styles.liveIndicator}>
+							<View style={styles.liveDot} />
+							<ThemedText style={styles.liveText}>LIVE</ThemedText>
+						</View>
+					</View>
+
+					{/* Route */}
+					<View style={styles.routeSection}>
+						<View style={styles.routePoint}>
+							<View style={[styles.routeDot, { backgroundColor: '#F2C94C' }]} />
+							<View style={styles.routeInfo}>
+								<ThemedText style={styles.routeLabel}>Điểm đi</ThemedText>
+								<ThemedText style={styles.routeName}>{trip.origin_warehouse?.name || '—'}</ThemedText>
+							</View>
+						</View>
+						<View style={styles.routeLine} />
+						<View style={styles.routePoint}>
+							<View style={[styles.routeDot, { backgroundColor: '#1ED760' }]} />
+							<View style={styles.routeInfo}>
+								<ThemedText style={styles.routeLabel}>Điểm đến</ThemedText>
+								<ThemedText style={styles.routeName}>{trip.destination_warehouse?.name || '—'}</ThemedText>
+							</View>
+						</View>
+					</View>
+
+					{/* Time Info */}
+					{trip.scheduled_start_time && (
+						<View style={styles.timeInfo}>
+							<ThemedText style={styles.timeLabel}>Thời gian dự kiến</ThemedText>
+							<ThemedText style={styles.timeValue}>
+								{new Date(trip.scheduled_start_time).toLocaleString('vi-VN', {
+									day: '2-digit',
+									month: '2-digit',
+									hour: '2-digit',
+									minute: '2-digit',
+								})}
+							</ThemedText>
+						</View>
+					)}
+				</View>
+
+				{/* Stats Grid */}
+				<View style={styles.statsGrid}>
+					<View style={styles.statCard}>
+						<ThemedText style={styles.statLabel}>Quãng đường</ThemedText>
+						<ThemedText style={styles.statValue}>{distanceKm.toFixed(1)} km</ThemedText>
+					</View>
+					<View style={styles.statCard}>
+						<ThemedText style={styles.statLabel}>Điểm GPS</ThemedText>
+						<ThemedText style={styles.statValue}>{points.length}</ThemedText>
+					</View>
+					<View style={styles.statCard}>
+						<ThemedText style={styles.statLabel}>Cập nhật lúc</ThemedText>
+						<ThemedText style={styles.statValue}>
+							{lastUpdate ? `${lastUpdate.getHours()}:${lastUpdate.getMinutes().toString().padStart(2, '0')}` : '—'}
+						</ThemedText>
+					</View>
+					<View style={styles.statCard}>
+						<ThemedText style={styles.statLabel}>Trạng thái</ThemedText>
+						<ThemedText style={[styles.statValue, { fontSize: 16 }]}>Đang chạy</ThemedText>
+					</View>
+				</View>
+
+				{/* Quick Actions */}
+				<View style={styles.quickActions}>
+					<ThemedText style={styles.sectionTitle}>Thao tác nhanh</ThemedText>
+					<View style={styles.actionGrid}>
+						<TouchableOpacity 
+							style={styles.actionCard}
+							onPress={() => router.push('/(driver)/track')}
+						>
+							<ThemedText style={styles.actionIcon}>🗺️</ThemedText>
+							<ThemedText style={styles.actionText}>Xem bản đồ</ThemedText>
+						</TouchableOpacity>
+						<TouchableOpacity 
+							style={styles.actionCard}
+							onPress={() => router.push(`/(driver)/trips/${trip.id}`)}
+						>
+							<ThemedText style={styles.actionIcon}>📋</ThemedText>
+							<ThemedText style={styles.actionText}>Chi tiết</ThemedText>
+						</TouchableOpacity>
+						<TouchableOpacity 
+							style={styles.actionCard}
+							onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
+						>
+							<ThemedText style={styles.actionIcon}>⚠️</ThemedText>
+							<ThemedText style={styles.actionText}>Báo sự cố</ThemedText>
+						</TouchableOpacity>
+						<TouchableOpacity 
+							style={styles.actionCard}
+							onPress={() => router.push('/(driver)/trips' as any)}
+						>
+							<ThemedText style={styles.actionIcon}>📦</ThemedText>
+							<ThemedText style={styles.actionText}>Tất cả chuyến</ThemedText>
+						</TouchableOpacity>
+					</View>
+				</View>
+
+				{/* Notes if any */}
+				{trip.notes && (
+					<View style={styles.notesCard}>
+						<ThemedText style={styles.notesTitle}>Ghi chú</ThemedText>
+						<ThemedText style={styles.notesText}>{trip.notes}</ThemedText>
+					</View>
+				)}
+			</ScrollView>
 		</ThemedView>
 	);
 }
 
 const styles = StyleSheet.create({
-	screen: {
+	container: {
 		flex: 1,
+		backgroundColor: '#0A0A0A',
+	},
+	center: {
+		flex: 1,
+		alignItems: 'center',
+		justifyContent: 'center',
 		backgroundColor: '#0A0A0A',
 	},
 	scroll: {
 		padding: 20,
+		paddingTop: 60,
 		gap: 20,
 	},
-	heroCard: {
-		padding: 24,
-		borderRadius: 22,
-		borderWidth: 1,
-		borderColor: '#333333',
-		gap: 20,
+	header: {
+		gap: 8,
 	},
-	heroTopRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-	},
-	heroGreeting: {
+	greeting: {
+		fontSize: 28,
+		fontWeight: '700',
 		color: '#FFFFFF',
-		fontSize: 24,
-		fontWeight: '900',
 	},
-	heroSubtext: {
-		color: '#D1D5DB',
-		marginTop: 4,
-		fontSize: 14,
+	subtitle: {
+		fontSize: 15,
+		color: '#9CA3AF',
 	},
 	statusBadge: {
-		backgroundColor: '#F2C94C',
-		paddingHorizontal: 16,
-		paddingVertical: 6,
-		borderRadius: 999,
-	},
-	statusBadgeText: {
-		fontWeight: '700',
-		color: '#1A1A1A',
-		fontSize: 12,
-		textTransform: 'uppercase',
-	},
-	heroMetrics: {
-		flexDirection: 'row',
-		gap: 12,
-	},
-	card: {
-		backgroundColor: '#1A1A1A',
-		borderRadius: 22,
-		padding: 20,
-		gap: 16,
-		borderWidth: 1,
-		borderColor: '#333333',
-	},
-	cardHeader: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-	},
-	tripCode: {
-		color: '#F2C94C',
-		fontWeight: '700',
-		fontSize: 16,
-	},
-	timeline: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 12,
-	},
-	timelinePoint: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 10,
-		flex: 1,
-	},
-	timelineDot: {
-		width: 14,
-		height: 14,
-		borderRadius: 7,
-		backgroundColor: '#666666',
-	},
-	timelineLabel: {
-		color: '#D1D5DB',
-		fontSize: 11,
-		textTransform: 'uppercase',
-		letterSpacing: 0.8,
-		fontWeight: '700',
-		marginBottom: 4,
-	},
-	timelineConnector: {
-		width: 28,
-		height: 2,
-		backgroundColor: '#F2C94C',
-	},
-	etaText: {
-		color: '#CCCCCC',
-		fontSize: 14,
-	},
-	progressWrap: {
-		height: 12,
-		backgroundColor: '#2A2A2A',
-		borderRadius: 999,
-		overflow: 'hidden',
-	},
-	progressBar: {
-		height: '100%',
-		backgroundColor: '#F2C94C',
-		borderRadius: 999,
-	},
-	actionRow: {
-		flexDirection: 'row',
-		gap: 12,
-	},
-	mapCard: {
-		backgroundColor: '#1A1A1A',
-		borderRadius: 24,
-		padding: 20,
-		gap: 16,
-		borderWidth: 1,
-		borderColor: '#333333',
-	},
-	mapHeader: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-	},
-	mapSubtext: {
-		color: '#D1D5DB',
-		fontSize: 12,
-		fontWeight: '600',
-	},
-	mapContainer: {
-		height: 280,
-		borderRadius: 20,
-		overflow: 'hidden',
-		borderWidth: 2,
-		borderColor: '#333333',
-	},
-	mapPlaceholder: {
-		flex: 1,
-		alignItems: 'center',
-		justifyContent: 'center',
-		backgroundColor: '#2A2A2A',
-	},
-	trackChip: {
-		backgroundColor: '#F2C94C',
-		paddingHorizontal: 16,
-		paddingVertical: 10,
-		borderRadius: 999,
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 6,
+		alignSelf: 'flex-start',
+		paddingHorizontal: 12,
+		paddingVertical: 6,
+		backgroundColor: 'rgba(74, 222, 128, 0.1)',
+		borderRadius: 20,
+		marginTop: 4,
 	},
-	trackChipText: {
-		fontWeight: '900',
-		color: '#1A1A1A',
-		fontSize: 12,
-		textTransform: 'uppercase',
-		letterSpacing: 1,
+	statusDot: {
+		width: 6,
+		height: 6,
+		borderRadius: 3,
+		backgroundColor: '#4ADE80',
 	},
-	actionBtn: {
-		flex: 1,
+	statusText: {
+		fontSize: 13,
+		fontWeight: '600',
+		color: '#4ADE80',
+	},
+	tripCard: {
+		backgroundColor: '#1A1A1A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
 		borderRadius: 16,
-		paddingVertical: 16,
-		paddingHorizontal: 18,
+		padding: 20,
+		gap: 20,
+	},
+	tripHeader: {
 		flexDirection: 'row',
+		justifyContent: 'space-between',
 		alignItems: 'center',
-		justifyContent: 'center',
-		gap: 8,
 	},
-	actionBtnPrimary: {
-		backgroundColor: '#FFFFFF',
-	},
-	actionBtnGhost: {
-		borderWidth: 2,
-		borderColor: '#F2C94C',
-		backgroundColor: 'transparent',
-	},
-	actionBtnText: {
-		fontWeight: '900',
-		fontSize: 14,
-		textTransform: 'uppercase',
-		letterSpacing: 1,
-	},
-	actionBtnTextDark: {
-		color: '#1A1A1A',
-	},
-	actionBtnTextLight: {
+	tripCode: {
+		fontSize: 16,
+		fontWeight: '700',
 		color: '#F2C94C',
 	},
-	metricPill: {
-		flex: 1,
-		backgroundColor: '#2A2A2A',
-		borderRadius: 18,
-		padding: 16,
-		gap: 8,
-		borderWidth: 1,
-		borderColor: '#3A3A3A',
+	liveIndicator: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		backgroundColor: 'rgba(245, 85, 85, 0.1)',
+		paddingHorizontal: 10,
+		paddingVertical: 4,
+		borderRadius: 12,
+	},
+	liveDot: {
+		width: 6,
+		height: 6,
+		borderRadius: 3,
+		backgroundColor: '#F55555',
+	},
+	liveText: {
+		fontSize: 11,
+		fontWeight: '700',
+		color: '#F55555',
+		letterSpacing: 1,
+	},
+	routeSection: {
+		gap: 12,
+	},
+	timeInfo: {
+		paddingTop: 16,
+		borderTopWidth: 1,
+		borderTopColor: '#2D2D2D',
+		flexDirection: 'row',
+		justifyContent: 'space-between',
 		alignItems: 'center',
 	},
-	metricLabel: {
-		color: '#D1D5DB',
-		fontSize: 10,
-		textTransform: 'uppercase',
-		letterSpacing: 1,
-		fontWeight: '700',
+	timeLabel: {
+		fontSize: 13,
+		color: '#9CA3AF',
 	},
-	metricValue: {
+	timeValue: {
+		fontSize: 14,
+		fontWeight: '600',
 		color: '#FFFFFF',
+	},
+	statsGrid: {
+		flexDirection: 'row',
+		flexWrap: 'wrap',
+		gap: 12,
+	},
+	statCard: {
+		width: '48%',
+		backgroundColor: '#1A1A1A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		borderRadius: 12,
+		padding: 16,
+		gap: 8,
+	},
+	statLabel: {
+		fontSize: 12,
+		color: '#9CA3AF',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+		fontWeight: '600',
+	},
+	statValue: {
 		fontSize: 24,
-		fontWeight: '900',
+		fontWeight: '700',
+		color: '#FFFFFF',
+	},
+	sectionTitle: {
+		fontSize: 16,
+		fontWeight: '700',
+		color: '#FFFFFF',
+		marginBottom: 12,
+	},
+	quickActions: {
+		gap: 12,
+	},
+	actionGrid: {
+		flexDirection: 'row',
+		flexWrap: 'wrap',
+		gap: 12,
+	},
+	actionCard: {
+		width: '48%',
+		backgroundColor: '#1A1A1A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		borderRadius: 12,
+		padding: 20,
+		alignItems: 'center',
+		gap: 8,
+	},
+	actionIcon: {
+		fontSize: 32,
+	},
+	actionText: {
+		fontSize: 13,
+		fontWeight: '600',
+		color: '#FFFFFF',
+	},
+	routePoint: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	routeDot: {
+		width: 12,
+		height: 12,
+		borderRadius: 6,
+	},
+	routeInfo: {
+		flex: 1,
+		gap: 4,
+	},
+	routeLabel: {
+		fontSize: 12,
+		color: '#9CA3AF',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+		fontWeight: '600',
+	},
+	routeName: {
+		fontSize: 15,
+		fontWeight: '600',
+		color: '#FFFFFF',
+	},
+	routeLine: {
+		width: 2,
+		height: 20,
+		backgroundColor: '#2D2D2D',
+		marginLeft: 5,
+	},
+	notesCard: {
+		backgroundColor: '#1A1A1A',
+		borderWidth: 1,
+		borderColor: '#F2C94C',
+		borderRadius: 12,
+		padding: 16,
+		gap: 8,
+	},
+	notesTitle: {
+		fontSize: 13,
+		fontWeight: '700',
+		color: '#F2C94C',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+	},
+	notesText: {
+		fontSize: 14,
+		color: '#D1D5DB',
+		lineHeight: 22,
+	},
+	emptyCard: {
+		backgroundColor: '#1A1A1A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		borderRadius: 16,
+		padding: 40,
+		alignItems: 'center',
+		gap: 16,
+	},
+	emptyIcon: {
+		fontSize: 64,
+	},
+	emptyTitle: {
+		fontSize: 18,
+		fontWeight: '700',
+		color: '#FFFFFF',
+	},
+	emptyText: {
+		fontSize: 14,
+		color: '#9CA3AF',
+		textAlign: 'center',
+		lineHeight: 22,
+	},
+	emptyBtn: {
+		backgroundColor: '#F2C94C',
+		paddingHorizontal: 24,
+		paddingVertical: 12,
+		borderRadius: 20,
+		marginTop: 8,
+	},
+	emptyBtnText: {
+		fontSize: 14,
+		fontWeight: '700',
+		color: '#1A1A1A',
 	},
 });
-
-
-

@@ -291,6 +291,20 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		return
 	}
 
+	// Validate cargo items if provided
+	if len(req.CargoItems) > 0 {
+		for i, item := range req.CargoItems {
+			if item.ProductID == uuid.Nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Sản phẩm #%d không hợp lệ", i+1)})
+				return
+			}
+			if item.Quantity <= 0 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Số lượng sản phẩm #%d phải lớn hơn 0", i+1)})
+				return
+			}
+		}
+	}
+
 	// Validate scheduled times
 	// Parse datetime-local format (YYYY-MM-DDTHH:mm) from frontend
 	// Frontend sends local Vietnam time (GMT+7)
@@ -397,6 +411,14 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		`, req.RouteID).Scan(&estimatedDistance, &estimatedDuration)
 	}
 
+	// Start transaction for trip creation with cargo
+	tx, err := h.DB.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể bắt đầu transaction"})
+		return
+	}
+	defer tx.Rollback()
+
 	// Create trip
 	tripID := uuid.New()
 	query := `
@@ -411,7 +433,7 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	var createdID uuid.UUID
 	var createdCode string
 	var createdAt time.Time
-	err = h.DB.QueryRow(query,
+	err = tx.QueryRow(query,
 		tripID, tripCode, req.VehicleID, req.DriverID, managerID,
 		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "assigned",
 		scheduledStart, scheduledEnd, estimatedDistance, estimatedDuration, req.Notes,
@@ -422,29 +444,163 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		return
 	}
 
+	// Process cargo items if provided
+	totalWeight := 0.0
+	totalVolume := 0.0
+	cargoCount := 0
+	
+	if len(req.CargoItems) > 0 {
+		for _, item := range req.CargoItems {
+			// Check inventory availability
+			var availableQty, reservedQty int
+			var productName, productUnit string
+			var productWeight, productVolume sql.NullFloat64
+			
+			err = tx.QueryRow(`
+				SELECT 
+					i.quantity, i.reserved_quantity,
+					p.name, p.unit, p.weight_per_unit, p.volume_per_unit
+				FROM inventory_items i
+				INNER JOIN products p ON i.product_id = p.id
+				WHERE i.warehouse_id = $1 AND i.product_id = $2
+			`, req.OriginWarehouseID, item.ProductID).Scan(
+				&availableQty, &reservedQty, &productName, &productUnit,
+				&productWeight, &productVolume,
+			)
+			
+			if err == sql.ErrNoRows {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": fmt.Sprintf("Sản phẩm '%s' không có trong kho xuất phát", productName),
+				})
+				return
+			}
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi kiểm tra tồn kho"})
+				return
+			}
+			
+			// Check if enough quantity available
+			availableForReserve := availableQty - reservedQty
+			if availableForReserve < int(item.Quantity) {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": fmt.Sprintf("Sản phẩm '%s' không đủ số lượng (có sẵn: %d, yêu cầu: %.0f)", 
+						productName, availableForReserve, item.Quantity),
+				})
+				return
+			}
+			
+			// Calculate weight and volume
+			itemWeight := 0.0
+			itemVolume := 0.0
+			if productWeight.Valid {
+				itemWeight = productWeight.Float64 * item.Quantity
+				totalWeight += itemWeight
+			}
+			if productVolume.Valid {
+				itemVolume = productVolume.Float64 * item.Quantity
+				totalVolume += itemVolume
+			}
+			
+			// Create trip cargo record
+			cargoID := uuid.New()
+			_, err = tx.Exec(`
+				INSERT INTO trip_cargo (
+					id, trip_id, product_id, quantity, unit, weight, volume, status, notes
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
+			`, cargoID, createdID, item.ProductID, item.Quantity, productUnit,
+				sql.NullFloat64{Float64: itemWeight, Valid: itemWeight > 0},
+				sql.NullFloat64{Float64: itemVolume, Valid: itemVolume > 0},
+				item.Notes)
+			
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể thêm hàng hóa vào chuyến"})
+				return
+			}
+			
+			// Reserve inventory
+			_, err = tx.Exec(`
+				UPDATE inventory_items
+				SET reserved_quantity = reserved_quantity + $1
+				WHERE warehouse_id = $2 AND product_id = $3
+			`, int(item.Quantity), req.OriginWarehouseID, item.ProductID)
+			
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể đặt trước hàng hóa"})
+				return
+			}
+			
+			cargoCount++
+		}
+		
+		// Check vehicle capacity if weight is calculated
+		if totalWeight > 0 {
+			var vehicleCapacityTons sql.NullFloat64
+			tx.QueryRow("SELECT payload_capacity FROM vehicles WHERE id = $1", req.VehicleID).Scan(&vehicleCapacityTons)
+			
+			if vehicleCapacityTons.Valid {
+				vehicleCapacityKg := vehicleCapacityTons.Float64 * 1000 // Convert tons to kg
+				if totalWeight > vehicleCapacityKg {
+					tx.Rollback()
+					c.JSON(http.StatusBadRequest, gin.H{
+						"error": fmt.Sprintf("Tổng trọng lượng (%.0f kg / %.2f tấn) vượt quá tải trọng xe (%.2f tấn)", 
+							totalWeight, totalWeight/1000, vehicleCapacityTons.Float64),
+					})
+					return
+				}
+			}
+		}
+	}
+
 	// Update vehicle status to in_use
-	_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use', current_driver_id = $1 WHERE id = $2",
+	_, err = tx.Exec("UPDATE vehicles SET status = 'in_use', current_driver_id = $1 WHERE id = $2",
 		req.DriverID, req.VehicleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái xe"})
+		return
+	}
 
 	// Update driver status to on_trip
-	_, _ = h.DB.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", req.DriverID)
+	_, err = tx.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", req.DriverID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái tài xế"})
+		return
+	}
+
+	// Commit transaction
+	if err = tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể hoàn tất tạo chuyến"})
+		return
+	}
 
 	// Send notification to driver
 	_ = CreateNotification(h.DB, req.DriverID, "trip_assigned",
 		"Chuyến mới được giao",
-		fmt.Sprintf("Bạn được giao chuyến %s. Thời gian xuất phát: %s", 
-			createdCode, scheduledStart.Format("15:04 02/01/2006")),
+		fmt.Sprintf("Bạn được giao chuyến %s với %d mặt hàng. Thời gian xuất phát: %s", 
+			createdCode, cargoCount, scheduledStart.Format("15:04 02/01/2006")),
 		map[string]interface{}{
 			"trip_id":   createdID.String(),
 			"trip_code": createdCode,
 		})
 
-	c.JSON(http.StatusCreated, gin.H{
+	response := gin.H{
 		"id":         createdID,
 		"trip_code":  createdCode,
 		"created_at": createdAt,
 		"message":    "Tạo chuyến đi thành công",
-	})
+	}
+	
+	if cargoCount > 0 {
+		response["cargo_count"] = cargoCount
+		response["total_weight"] = totalWeight
+		response["total_volume"] = totalVolume
+	}
+
+	c.JSON(http.StatusCreated, response)
 }
 
 // UpdateTripStatus updates trip status with validation
@@ -595,6 +751,9 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 		// Free up vehicle and driver
 		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
+		
+		// Unreserve cargo inventory
+		h.unreserveTripCargo(tripUUID, originWarehouseID)
 		
 		// Notify both driver and manager
 		_ = CreateNotification(h.DB, driverID, "trip",
@@ -783,7 +942,16 @@ func (h *TripHandler) DeleteTrip(c *gin.Context) {
 		return
 	}
 
-	// Delete the trip
+	// Get origin warehouse for unreserving
+	var originWarehouseID uuid.UUID
+	h.DB.QueryRow("SELECT origin_warehouse_id FROM trips WHERE id = $1", tripUUID).Scan(&originWarehouseID)
+
+	// Unreserve cargo inventory if trip was assigned
+	if status == "assigned" {
+		h.unreserveTripCargo(tripUUID, originWarehouseID)
+	}
+
+	// Delete the trip (cascade will delete trip_cargo)
 	result, err := h.DB.Exec("DELETE FROM trips WHERE id = $1", tripUUID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể xóa chuyến đi"})
@@ -805,6 +973,45 @@ func (h *TripHandler) DeleteTrip(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Xóa chuyến đi thành công"})
 }
 
+
+// unreserveTripCargo releases reserved inventory when trip is cancelled
+func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
+	// Get all cargo items for this trip
+	rows, err := h.DB.Query(`
+		SELECT product_id, quantity
+		FROM trip_cargo
+		WHERE trip_id = $1 AND status = 'pending'
+	`, tripID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var productID uuid.UUID
+		var quantity float64
+
+		if err := rows.Scan(&productID, &quantity); err != nil {
+			continue
+		}
+
+		// Unreserve inventory
+		_, err = h.DB.Exec(`
+			UPDATE inventory_items
+			SET reserved_quantity = GREATEST(0, reserved_quantity - $1)
+			WHERE warehouse_id = $2 AND product_id = $3
+		`, int(quantity), warehouseID, productID)
+	}
+
+	// Update cargo status to cancelled
+	_, err = h.DB.Exec(`
+		UPDATE trip_cargo
+		SET status = 'cancelled'
+		WHERE trip_id = $1 AND status = 'pending'
+	`, tripID)
+
+	return err
+}
 
 // processCargoDelivery handles automatic stock movement when trip is completed
 func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWarehouseID, userID uuid.UUID) error {

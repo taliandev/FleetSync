@@ -80,6 +80,30 @@ export default function DriverTabs() {
 					href: null,
 				}}
 			/>
+			<Tabs.Screen
+				name="help"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
+				name="edit-profile"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
+				name="privacy"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
+				name="terms"
+				options={{
+					href: null,
+				}}
+			/>
 
 			<Tabs.Screen
 				name="trips/[id]"

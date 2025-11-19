@@ -15,7 +15,7 @@ type Product struct {
 	Category       *string    `json:"category" db:"category"`
 	Unit           string     `json:"unit" db:"unit"`
 	UnitPrice      *float64   `json:"unit_price" db:"unit_price"`
-	WeightPerUnit  *float64   `json:"weight_per_unit" db:"weight_per_unit"`  // kg per unit
+	WeightPerUnit  *float64   `json:"weight_per_unit" db:"weight_per_unit"`  // Weight in kg per unit
 	VolumePerUnit  *float64   `json:"volume_per_unit" db:"volume_per_unit"`  // m3 per unit
 	MinStockLevel  int        `json:"min_stock_level" db:"min_stock_level"`
 	MaxStockLevel  *int       `json:"max_stock_level" db:"max_stock_level"`

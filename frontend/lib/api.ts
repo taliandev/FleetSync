@@ -491,6 +491,17 @@ export const getWarehouseInventory = async (warehouseId: string, params?: { low_
   return response.data
 }
 
+export const addInventoryItem = async (warehouseId: string, data: {
+  product_id: string
+  quantity: number
+  min_stock_level: number
+  max_stock_level?: number | null
+  location?: string
+}) => {
+  const response = await api.post(`/warehouses/${warehouseId}/inventory`, data)
+  return response.data
+}
+
 export const adjustStock = async (warehouseId: string, data: any) => {
   const response = await api.post(`/warehouses/${warehouseId}/inventory/adjust`, data)
   return response.data
@@ -584,9 +595,13 @@ export interface TripCargo {
 
 export interface LoadSummary {
   total_items: number
-  total_weight: number
+  total_weight: number // Legacy field (kg)
+  total_weight_kg?: number // Weight in kg
+  total_weight_tons?: number // Weight in tons
   total_volume: number
-  vehicle_capacity: number
+  vehicle_capacity: number // Legacy field (tons)
+  vehicle_capacity_tons?: number // Capacity in tons
+  vehicle_capacity_kg?: number // Capacity in kg
   load_percentage: number
 }
 

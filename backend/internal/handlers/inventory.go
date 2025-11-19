@@ -77,6 +77,103 @@ func (h *InventoryHandler) GetInventoryByWarehouse(c *gin.Context) {
 	c.JSON(http.StatusOK, items)
 }
 
+// AddInventoryItem adds a new product to warehouse inventory
+func (h *InventoryHandler) AddInventoryItem(c *gin.Context) {
+	warehouseID := c.Param("id")
+	warehouseUUID, err := uuid.Parse(warehouseID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID kho không hợp lệ"})
+		return
+	}
+
+	var req struct {
+		ProductID      uuid.UUID `json:"product_id" binding:"required"`
+		Quantity       int       `json:"quantity" binding:"required,min=0"`
+		MinStockLevel  int       `json:"min_stock_level" binding:"required,min=0"`
+		MaxStockLevel  *int      `json:"max_stock_level"`
+		Location       *string   `json:"location"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Validate product exists
+	var productName string
+	err = h.DB.QueryRow("SELECT name FROM products WHERE id = $1 AND status = 'active'", req.ProductID).Scan(&productName)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Sản phẩm không tồn tại hoặc không hoạt động"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi kiểm tra sản phẩm"})
+		return
+	}
+
+	// Check if inventory item already exists
+	var existingID uuid.UUID
+	err = h.DB.QueryRow(`
+		SELECT id FROM inventory_items 
+		WHERE warehouse_id = $1 AND product_id = $2
+	`, warehouseUUID, req.ProductID).Scan(&existingID)
+
+	if err == nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Sản phẩm đã tồn tại trong kho. Vui lòng sử dụng chức năng điều chỉnh tồn kho."})
+		return
+	}
+
+	if err != sql.ErrNoRows {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi kiểm tra tồn kho"})
+		return
+	}
+
+	// Start transaction to update both inventory and product
+	tx, err := h.DB.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể bắt đầu transaction"})
+		return
+	}
+	defer tx.Rollback()
+
+	// Insert new inventory item
+	inventoryID := uuid.New()
+	_, err = tx.Exec(`
+		INSERT INTO inventory_items (
+			id, warehouse_id, product_id, quantity, reserved_quantity, location
+		) VALUES ($1, $2, $3, $4, 0, $5)
+	`, inventoryID, warehouseUUID, req.ProductID, req.Quantity, req.Location)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể thêm sản phẩm vào kho"})
+		return
+	}
+
+	// Update product min/max stock levels if provided
+	if req.MinStockLevel > 0 || req.MaxStockLevel != nil {
+		_, err = tx.Exec(`
+			UPDATE products 
+			SET min_stock_level = $1, max_stock_level = $2
+			WHERE id = $3
+		`, req.MinStockLevel, req.MaxStockLevel, req.ProductID)
+
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật mức tồn kho"})
+			return
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể hoàn tất thêm sản phẩm"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"message": fmt.Sprintf("Đã thêm %s vào kho", productName),
+		"id": inventoryID,
+	})
+}
+
 // AdjustStock adjusts inventory quantity (in/out/adjustment)
 func (h *InventoryHandler) AdjustStock(c *gin.Context) {
 	warehouseID := c.Param("id")

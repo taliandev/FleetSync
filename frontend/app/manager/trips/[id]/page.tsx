@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { getTrip, getTripLocations } from '@/lib/api'
 import dynamic from 'next/dynamic'
 
-const MapView = dynamic(() => import('@/components/MapView'), { ssr: false })
+const TripDetailMap = dynamic(() => import('@/components/TripDetailMap'), { ssr: false })
 
 export default function TripDetailPage() {
   const params = useParams()
@@ -14,6 +14,7 @@ export default function TripDetailPage() {
   const [trip, setTrip] = useState<any>(null)
   const [locations, setLocations] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
     loadTripData()
@@ -40,6 +41,40 @@ export default function TripDetailPage() {
     } catch (error) {
       console.error('Failed to load locations:', error)
     }
+  }
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    await Promise.all([loadTripData(), loadLocations()])
+    setRefreshing(false)
+  }
+
+  const calculateDistance = () => {
+    if (locations.length < 2) return 0
+    let distance = 0
+    for (let i = 1; i < locations.length; i++) {
+      const prev = locations[i - 1]
+      const curr = locations[i]
+      const R = 6371 // Earth's radius in km
+      const dLat = (curr.latitude - prev.latitude) * Math.PI / 180
+      const dLon = (curr.longitude - prev.longitude) * Math.PI / 180
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+        Math.cos(prev.latitude * Math.PI / 180) * Math.cos(curr.latitude * Math.PI / 180) *
+        Math.sin(dLon/2) * Math.sin(dLon/2)
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
+      distance += R * c
+    }
+    return distance
+  }
+
+  const calculateDuration = () => {
+    if (!trip.actual_start_time) return null
+    const start = new Date(trip.actual_start_time).getTime()
+    const end = trip.actual_end_time ? new Date(trip.actual_end_time).getTime() : Date.now()
+    const diff = end - start
+    const hours = Math.floor(diff / (1000 * 60 * 60))
+    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
+    return { hours, minutes }
   }
 
   const getStatusBadge = (status: string) => {
@@ -102,6 +137,16 @@ export default function TripDetailPage() {
         </div>
         <div className="flex items-center gap-3">
           <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-white font-medium transition-colors flex items-center gap-2 disabled:opacity-50"
+          >
+            <svg className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            {refreshing ? 'Đang tải...' : 'Làm mới'}
+          </button>
+          <button
             onClick={() => router.push(`/manager/trips/${tripId}/cargo`)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white font-medium transition-colors flex items-center gap-2"
           >
@@ -127,6 +172,54 @@ export default function TripDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          {/* Stats Cards */}
+          {trip.status === 'in_progress' && locations.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center">
+                    <svg className="w-6 h-6 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Quãng đường</p>
+                    <p className="text-2xl font-bold text-black dark:text-white">{calculateDistance().toFixed(1)} km</p>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-lg flex items-center justify-center">
+                    <svg className="w-6 h-6 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Thời gian</p>
+                    <p className="text-2xl font-bold text-black dark:text-white">
+                      {calculateDuration() ? `${calculateDuration()!.hours}h ${calculateDuration()!.minutes}m` : '—'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/30 rounded-lg flex items-center justify-center">
+                    <svg className="w-6 h-6 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Điểm GPS</p>
+                    <p className="text-2xl font-bold text-black dark:text-white">{locations.length}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Map Section */}
           <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm overflow-hidden">
             <div className="p-6 border-b border-gray-200 dark:border-white/10">
@@ -141,14 +234,10 @@ export default function TripDetailPage() {
               </div>
             </div>
             <div className="h-[500px] bg-gray-50 dark:bg-black">
-              {trip.status === 'in_progress' && locations.length > 0 ? (
-                <MapView
-                  trips={[trip]}
-                  gpsLocations={locations.map((loc, idx) => ({
-                    ...loc,
-                    id: `${trip.id}-${idx}`,
-                    trip_id: trip.id,
-                  }))}
+              {locations.length > 0 ? (
+                <TripDetailMap
+                  trip={trip}
+                  locations={locations}
                 />
               ) : (
                 <div className="h-full flex flex-col items-center justify-center">

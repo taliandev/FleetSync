@@ -24,17 +24,21 @@ export default function MapPicker({
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    
+    // Use default coordinates if not provided
+    const defaultLat = latitude || 10.8231 // Ho Chi Minh City
+    const defaultLng = longitude || 106.6297
 
     // Initialize map
     if (!mapRef.current) {
-      const map = L.map('map-picker').setView([latitude, longitude], 13)
+      const map = L.map('map-picker').setView([defaultLat, defaultLng], 13)
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap contributors',
       }).addTo(map)
 
       // Add marker
-      const marker = L.marker([latitude, longitude], {
+      const marker = L.marker([defaultLat, defaultLng], {
         draggable: true,
       }).addTo(map)
 
@@ -54,7 +58,9 @@ export default function MapPicker({
       markerRef.current = marker
 
       // Initial reverse geocode
-      reverseGeocode(latitude, longitude)
+      if (defaultLat && defaultLng) {
+        reverseGeocode(defaultLat, defaultLng)
+      }
     }
 
     return () => {
@@ -66,7 +72,7 @@ export default function MapPicker({
   }, [])
 
   useEffect(() => {
-    if (mapRef.current && markerRef.current) {
+    if (mapRef.current && markerRef.current && latitude && longitude) {
       markerRef.current.setLatLng([latitude, longitude])
       mapRef.current.setView([latitude, longitude])
     }

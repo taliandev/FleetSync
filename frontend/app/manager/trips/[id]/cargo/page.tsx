@@ -166,11 +166,17 @@ export default function TripCargoPage() {
             </div>
             <div>
               <p className="text-sm text-gray-400">Tổng trọng lượng</p>
-              <p className="text-2xl font-bold text-white">{loadSummary.total_weight.toFixed(1)} kg</p>
+              <p className="text-2xl font-bold text-white">
+                {loadSummary.total_weight_kg?.toFixed(0) || loadSummary.total_weight?.toFixed(0) || 0} kg
+              </p>
+              <p className="text-xs text-gray-500">({((loadSummary.total_weight_kg || loadSummary.total_weight || 0) / 1000).toFixed(2)} tấn)</p>
             </div>
             <div>
               <p className="text-sm text-gray-400">Tải trọng xe</p>
-              <p className="text-2xl font-bold text-white">{loadSummary.vehicle_capacity} kg</p>
+              <p className="text-2xl font-bold text-white">
+                {loadSummary.vehicle_capacity_tons || loadSummary.vehicle_capacity || 0} tấn
+              </p>
+              <p className="text-xs text-gray-500">({((loadSummary.vehicle_capacity_tons || loadSummary.vehicle_capacity || 0) * 1000).toFixed(0)} kg)</p>
             </div>
             <div>
               <p className="text-sm text-gray-400">Tỷ lệ tải</p>

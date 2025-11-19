@@ -32,7 +32,7 @@ export default function LoginScreen() {
 		try {
 			setLoading(true);
 			await signIn(email.trim(), password);
-			router.replace('/(driver)/trips');
+			router.replace('/(driver)/home');
 		} catch (e: any) {
 			Alert.alert(
 				'Đăng nhập thất bại',

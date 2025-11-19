@@ -76,7 +76,7 @@ func RunMigrations(db *sql.DB) error {
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 		license_plate VARCHAR(20) UNIQUE NOT NULL,
 		vehicle_type VARCHAR(50) NOT NULL,
-		payload_capacity DECIMAL(10, 2) NOT NULL,
+		payload_capacity DECIMAL(10, 2) NOT NULL, -- Payload capacity in tons (tấn)
 		status VARCHAR(20) DEFAULT 'available' CHECK (status IN ('available', 'in_use', 'maintenance', 'inactive')),
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -648,8 +648,8 @@ func RunMigrations(db *sql.DB) error {
 			WHERE table_name = 'products' 
 			AND column_name = 'weight_per_unit'
 		) THEN
-			ALTER TABLE products ADD COLUMN weight_per_unit DECIMAL(10,2); -- kg per unit
-			ALTER TABLE products ADD COLUMN volume_per_unit DECIMAL(10,2); -- m3 per unit
+			ALTER TABLE products ADD COLUMN weight_per_unit DECIMAL(10,2); -- Weight in kg per unit
+			ALTER TABLE products ADD COLUMN volume_per_unit DECIMAL(10,2); -- Volume in m³ per unit
 		END IF;
 	END $$;
 	`
