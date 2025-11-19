@@ -35,6 +35,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	fuelHandler := &handlers.FuelHandler{DB: db}
 	warehouseHandler := &handlers.WarehouseHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
+	settingHandler := &handlers.SettingHandler{DB: db}
 
 	// Public routes
 	api := r.Group("/api")
@@ -82,6 +83,13 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/notifications", notificationHandler.GetNotifications)
 		protected.PATCH("/notifications/:id/read", notificationHandler.MarkAsRead)
 		protected.POST("/notifications/read-all", notificationHandler.MarkAllAsRead)
+
+		// Settings (Admin only)
+		protected.GET("/settings", auth.RoleMiddleware("admin"), settingHandler.GetSettings)
+		protected.GET("/settings/:key", auth.RoleMiddleware("admin"), settingHandler.GetSettingByKey)
+		protected.PUT("/settings/:key", auth.RoleMiddleware("admin"), settingHandler.UpdateSetting)
+		protected.PUT("/settings", auth.RoleMiddleware("admin"), settingHandler.UpdateSettings)
+		protected.POST("/settings/reset", auth.RoleMiddleware("admin"), settingHandler.ResetSettings)
 
 		// Users (Admin only)
 		protected.GET("/users", userHandler.GetUsers)

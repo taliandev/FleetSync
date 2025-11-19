@@ -13,7 +13,8 @@ import {
   Benefits,
   TargetCustomers,
   Pricing,
-  FinalCTA
+  FinalCTA,
+  Footer
 } from '@/components/landing'
 
 export default function LandingPage() {
@@ -32,6 +33,7 @@ export default function LandingPage() {
         <TargetCustomers />
         <Pricing />
         <FinalCTA />
+        <Footer/>
       </div>
     </LanguageProvider>
   )

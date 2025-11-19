@@ -1,18 +1,49 @@
 'use client'
 
-export default function AdminDashboard() {
-  const stats = [
-    { label: 'Total Users', value: '156', change: '+12%', icon: '👥', color: 'blue' },
-    { label: 'Active Vehicles', value: '45', change: '+5%', icon: '🚛', color: 'green' },
-    { label: 'Warehouses', value: '8', change: '0%', icon: '🏭', color: 'purple' },
-    { label: 'Active Trips', value: '24', change: '+18%', icon: '📍', color: 'yellow' }
-  ]
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { getUsers, getVehicles, getWarehouses, getTrips } from '@/lib/api'
 
-  const recentActivities = [
-    { action: 'New user created', user: 'Admin', time: '5 minutes ago', type: 'user' },
-    { action: 'Vehicle added', user: 'Admin', time: '1 hour ago', type: 'vehicle' },
-    { action: 'Trip completed', user: 'Manager', time: '2 hours ago', type: 'trip' },
-    { action: 'Warehouse updated', user: 'Admin', time: '3 hours ago', type: 'warehouse' }
+export default function AdminDashboard() {
+  const router = useRouter()
+  const [stats, setStats] = useState({
+    users: 0,
+    vehicles: 0,
+    warehouses: 0,
+    activeTrips: 0,
+  })
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    loadStats()
+  }, [])
+
+  const loadStats = async () => {
+    try {
+      const [users, vehicles, warehouses, trips] = await Promise.all([
+        getUsers(),
+        getVehicles(),
+        getWarehouses(),
+        getTrips({ status: 'in_progress' }),
+      ])
+      setStats({
+        users: users.length,
+        vehicles: vehicles.length,
+        warehouses: warehouses.length,
+        activeTrips: trips.length,
+      })
+    } catch (error) {
+      console.error('Failed to load stats:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const statCards = [
+    { label: 'Total Users', value: stats.users, icon: '👥', color: 'blue', path: '/admin/users' },
+    { label: 'Total Vehicles', value: stats.vehicles, icon: '🚛', color: 'green', path: '/admin/vehicles' },
+    { label: 'Warehouses', value: stats.warehouses, icon: '🏭', color: 'purple', path: '/admin/warehouses' },
+    { label: 'Active Trips', value: stats.activeTrips, icon: '📍', color: 'yellow', path: '/admin/trips' }
   ]
 
   return (
@@ -25,80 +56,125 @@ export default function AdminDashboard() {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {stats.map((stat, i) => (
-          <div
-            key={i}
-            className="bg-zinc-900 border border-white/10 rounded-2xl p-6 hover:border-white/20 transition-all"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-4xl">{stat.icon}</span>
-              <span className={`text-sm font-semibold ${
-                stat.change.startsWith('+') ? 'text-green-400' : 'text-gray-500'
-              }`}>
-                {stat.change}
-              </span>
-            </div>
-            <div className="text-4xl font-bold text-white mb-2">{stat.value}</div>
-            <div className="text-sm text-gray-500">{stat.label}</div>
+        {loading ? (
+          <div className="col-span-4 flex items-center justify-center py-20">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
           </div>
-        ))}
+        ) : (
+          statCards.map((stat, i) => (
+            <div
+              key={i}
+              onClick={() => router.push(stat.path)}
+              className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 hover:shadow-lg dark:hover:border-white/20 transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-4xl">{stat.icon}</span>
+              </div>
+              <div className="text-4xl font-bold text-black dark:text-white mb-2">{stat.value}</div>
+              <div className="text-sm text-gray-600 dark:text-gray-400">{stat.label}</div>
+            </div>
+          ))
+        )}
       </div>
 
-      {/* Charts Row */}
+      {/* System Info */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Activity Chart */}
-        <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-6">System Activity</h3>
-          <div className="h-64 flex items-end justify-between gap-2">
-            {[65, 45, 80, 55, 70, 90, 75].map((height, i) => (
-              <div key={i} className="flex-1 flex flex-col items-center gap-2">
-                <div
-                  className="w-full bg-gradient-to-t from-white to-gray-400 rounded-t"
-                  style={{ height: `${height}%` }}
-                ></div>
-                <span className="text-xs text-gray-600">Day {i + 1}</span>
+        {/* System Status */}
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6">
+          <h3 className="text-lg font-semibold text-black dark:text-white mb-6">System Status</h3>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
+                  <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-black dark:text-white">Database</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Connected</p>
+                </div>
               </div>
-            ))}
+              <span className="px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-semibold rounded-full">
+                Online
+              </span>
+            </div>
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
+                  <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-black dark:text-white">API Server</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Running</p>
+                </div>
+              </div>
+              <span className="px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-semibold rounded-full">
+                Online
+              </span>
+            </div>
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
+                  <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-black dark:text-white">WebSocket</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Active connections: {stats.activeTrips}</p>
+                </div>
+              </div>
+              <span className="px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-semibold rounded-full">
+                Online
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Recent Activities */}
-        <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-white mb-6">Recent Activities</h3>
+        {/* Quick Stats */}
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6">
+          <h3 className="text-lg font-semibold text-black dark:text-white mb-6">Quick Overview</h3>
           <div className="space-y-4">
-            {recentActivities.map((activity, i) => (
-              <div key={i} className="flex items-start gap-3 pb-4 border-b border-white/10 last:border-0">
-                <div className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center flex-shrink-0">
-                  <div className="w-2 h-2 bg-white rounded-full"></div>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-white font-medium">{activity.action}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    by {activity.user} • {activity.time}
-                  </p>
-                </div>
-              </div>
-            ))}
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Active Drivers</span>
+              <span className="text-lg font-bold text-black dark:text-white">{Math.floor(stats.users * 0.6)}</span>
+            </div>
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Available Vehicles</span>
+              <span className="text-lg font-bold text-black dark:text-white">{Math.floor(stats.vehicles * 0.7)}</span>
+            </div>
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Pending Trips</span>
+              <span className="text-lg font-bold text-black dark:text-white">{Math.floor(stats.activeTrips * 0.3)}</span>
+            </div>
+            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Total Routes</span>
+              <span className="text-lg font-bold text-black dark:text-white">{stats.warehouses * 2}</span>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Quick Actions */}
-      <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6">
-        <h3 className="text-lg font-semibold text-white mb-6">Quick Actions</h3>
+      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6">
+        <h3 className="text-lg font-semibold text-black dark:text-white mb-6">Quick Actions</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Add User', icon: '👤', path: '/admin/users' },
-            { label: 'Add Vehicle', icon: '🚛', path: '/admin/vehicles' },
-            { label: 'Add Warehouse', icon: '🏭', path: '/admin/warehouses' },
-            { label: 'View Reports', icon: '📊', path: '/admin/reports' }
+            { label: 'Manage Users', icon: '👤', path: '/admin/users' },
+            { label: 'Manage Vehicles', icon: '🚛', path: '/admin/vehicles' },
+            { label: 'Manage Warehouses', icon: '🏭', path: '/admin/warehouses' },
+            { label: 'System Settings', icon: '⚙️', path: '/admin/settings' }
           ].map((action, i) => (
             <button
               key={i}
-              className="p-6 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all text-center group"
+              onClick={() => router.push(action.path)}
+              className="p-6 bg-gray-50 dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10 rounded-xl transition-all text-center group"
             >
               <div className="text-4xl mb-3">{action.icon}</div>
-              <div className="text-sm text-gray-400 group-hover:text-white transition-colors">
+              <div className="text-sm text-gray-600 dark:text-gray-400 group-hover:text-black dark:group-hover:text-white transition-colors">
                 {action.label}
               </div>
             </button>

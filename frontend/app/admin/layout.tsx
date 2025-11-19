@@ -2,17 +2,17 @@
 'use client'
 
 import AuthGuard from '@/components/AuthGuard'
-import SidebarLayout from '@/components/SidebarLayout'
+import AdminSidebarLayout from '@/components/AdminSidebarLayout'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <SidebarLayout>
+      <AdminSidebarLayout>
         <AuthGuard requiredRole="admin">
           {children}
         </AuthGuard>
-      </SidebarLayout>
+      </AdminSidebarLayout>
     </ThemeProvider>
   )
 }
