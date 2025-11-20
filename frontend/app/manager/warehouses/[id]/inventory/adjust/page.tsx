@@ -101,11 +101,10 @@ export default function AdjustInventoryPage() {
 
     setSubmitting(true)
     try {
-      await createStockMovement({
-        warehouse_id: warehouseId,
+      await adjustStock(warehouseId, {
         product_id: formData.product_id,
+        quantity_change: formData.movement_type === 'in' ? quantity : -quantity,
         movement_type: formData.movement_type,
-        quantity: quantity,
         reason: formData.reason.trim(),
         reference_number: formData.reference_number.trim() || undefined,
       })

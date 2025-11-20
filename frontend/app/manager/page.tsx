@@ -5,7 +5,7 @@ import { getTrips, getTripLastLocation, WS_URL } from '@/lib/api'
 import dynamic from 'next/dynamic'
 
 // Dynamically import map component to avoid SSR issues
-const MapView = dynamic(() => import('@/components/MapView'), { ssr: false })
+const LiveTrackingMap = dynamic(() => import('@/components/LiveTrackingMap'), { ssr: false })
 
 export default function ManagerDashboard() {
   const [trips, setTrips] = useState<any[]>([])
@@ -16,6 +16,8 @@ export default function ManagerDashboard() {
   const socketsRef = useRef<Record<string, WebSocket>>({})
   const wsBase = useMemo(() => WS_URL.replace(/\/$/, ''), [])
   const gpsLocations = useMemo(() => Object.values(latestLocations), [latestLocations])
+  const [selectedTrip, setSelectedTrip] = useState<any>(null)
+  const [showModal, setShowModal] = useState(false)
 
   useEffect(() => {
     try {
@@ -144,6 +146,7 @@ export default function ManagerDashboard() {
   }
 
   return (
+    <>
       <div className="space-y-6">
         <div className="flex justify-between items-center">
           <h1 className="text-3xl font-bold text-white ">Theo dõi bản đồ realtime</h1>
@@ -160,7 +163,14 @@ export default function ManagerDashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
             <div className="bg-white rounded-lg shadow h-[600px] overflow-hidden">
-              <MapView trips={activeTrips} gpsLocations={gpsLocations} />
+              <LiveTrackingMap 
+                trips={activeTrips} 
+                locations={latestLocations}
+                onMarkerClick={(trip, location) => {
+                  setSelectedTrip({ ...trip, location })
+                  setShowModal(true)
+                }}
+              />
             </div>
           </div>
 
@@ -312,5 +322,149 @@ export default function ManagerDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Trip Detail Modal */}
+      {showModal && selectedTrip && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+             onClick={() => setShowModal(false)}>
+          <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+               onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
+            <div className="p-6 border-b border-gray-200 dark:border-white/10">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold text-black dark:text-white">{selectedTrip.trip_code}</h2>
+                  <div className="flex items-center gap-2 mt-2">
+                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                    <span className="text-sm text-green-600 dark:text-green-400 font-medium">Đang thực hiện</span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowModal(false)}
+                  className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Content */}
+            <div className="p-6 space-y-6">
+              {/* Driver & Vehicle */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
+                      <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">Tài xế</p>
+                      <p className="font-semibold text-black dark:text-white">{selectedTrip.driver?.full_name || 'N/A'}</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
+                      <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M18 18.5a1.5 1.5 0 01-1.5-1.5 1.5 1.5 0 011.5-1.5 1.5 1.5 0 011.5 1.5 1.5 1.5 0 01-1.5 1.5m1.5-9l1.96 2.5H17V9.5M6 18.5A1.5 1.5 0 014.5 17 1.5 1.5 0 016 15.5 1.5 1.5 0 017.5 17 1.5 1.5 0 016 18.5M20 8h-3V4H3c-1.11 0-2 .89-2 2v11h2a3 3 0 003 3 3 3 0 003-3h6a3 3 0 003 3 3 3 0 003-3h2v-5l-3-4z"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">Xe</p>
+                      <p className="font-semibold text-black dark:text-white">{selectedTrip.vehicle?.license_plate || 'N/A'}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Route */}
+              <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Tuyến đường</p>
+                <div className="flex items-center gap-3">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <div className="w-3 h-3 bg-green-500 rounded-full"></div>
+                      <span className="text-sm font-medium text-black dark:text-white">
+                        {selectedTrip.origin_warehouse?.name || 'N/A'}
+                      </span>
+                    </div>
+                  </div>
+                  <svg className="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                  </svg>
+                  <div className="flex-1 text-right">
+                    <div className="flex items-center justify-end gap-2 mb-1">
+                      <span className="text-sm font-medium text-black dark:text-white">
+                        {selectedTrip.destination_warehouse?.name || 'N/A'}
+                      </span>
+                      <div className="w-3 h-3 bg-red-500 rounded-full"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Stats */}
+              {selectedTrip.location && (
+                <div className="grid grid-cols-3 gap-4">
+                  {selectedTrip.location.speed !== null && selectedTrip.location.speed !== undefined && (
+                    <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4 text-center">
+                      <svg className="w-6 h-6 mx-auto mb-2 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                      </svg>
+                      <p className="text-2xl font-bold text-black dark:text-white">{Math.round(selectedTrip.location.speed)}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">km/h</p>
+                    </div>
+                  )}
+                  {selectedTrip.location.accuracy && (
+                    <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4 text-center">
+                      <svg className="w-6 h-6 mx-auto mb-2 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      <p className="text-2xl font-bold text-black dark:text-white">{Math.round(selectedTrip.location.accuracy)}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">m độ chính xác</p>
+                    </div>
+                  )}
+                  <div className="bg-gray-50 dark:bg-white/5 rounded-lg p-4 text-center">
+                    <svg className="w-6 h-6 mx-auto mb-2 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <p className="text-sm font-bold text-black dark:text-white">
+                      {new Date(selectedTrip.location.recorded_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">Cập nhật lúc</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-6 border-t border-gray-200 dark:border-white/10 flex gap-3">
+              <button
+                onClick={() => setShowModal(false)}
+                className="flex-1 px-4 py-3 border border-gray-300 dark:border-white/20 rounded-lg text-black dark:text-white hover:bg-gray-50 dark:hover:bg-white/5 font-medium transition-colors"
+              >
+                Đóng
+              </button>
+              <button
+                onClick={() => window.location.href = `/manager/trips/${selectedTrip.id}`}
+                className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+                Xem chi tiết đầy đủ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

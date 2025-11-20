@@ -86,15 +86,14 @@ export default function CreateTripPage() {
       const vehicleDrivers = await getVehicleDrivers(vehicleId)
       
       // Map vehicle drivers to user format for the select
-      const driverUsers = vehicleDrivers
-        .filter((vd: any) => vd.status === 'available')
-        .map((vd: any) => ({
-          id: vd.user_id,
-          full_name: vd.full_name,
-          phone: vd.phone,
-          status: vd.status,
-          role: vd.role, // primary or secondary
-        }))
+      // Don't filter by status here - show all assigned drivers
+      const driverUsers = vehicleDrivers.map((vd: any) => ({
+        id: vd.user_id,
+        full_name: vd.full_name,
+        phone: vd.phone,
+        status: vd.status,
+        role: vd.role, // primary or secondary
+      }))
       
       setFilteredDrivers(driverUsers)
     } catch (err) {
