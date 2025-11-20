@@ -1,19 +1,45 @@
 import { Tabs } from 'expo-router';
 import React, { useEffect } from 'react';
-import { Text } from 'react-native';
+import { View, Text } from 'react-native';
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useAuth } from '@/store/auth';
+import { useNotifications } from '@/store/notifications';
 import { router } from 'expo-router';
+import { api } from '@/lib/api';
 
 export default function DriverTabs() {
 	const { token, loading } = useAuth();
+	const { unreadCount, setUnreadCount } = useNotifications();
 
 	useEffect(() => {
 		if (!loading && !token) {
 			router.replace('/login');
 		}
 	}, [loading, token]);
+
+	// Poll for unread notifications count
+	useEffect(() => {
+		if (!token) return;
+
+		const fetchUnreadCount = async () => {
+			try {
+				const notifications = await api.getNotifications();
+				const count = notifications.filter((n: any) => !n.read).length;
+				setUnreadCount(count);
+			} catch (error) {
+				console.error('Failed to fetch unread count:', error);
+			}
+		};
+
+		// Initial fetch
+		fetchUnreadCount();
+
+		// Poll every 30 seconds
+		const interval = setInterval(fetchUnreadCount, 30000);
+
+		return () => clearInterval(interval);
+	}, [token]);
 
 	return (
 		<Tabs
@@ -56,7 +82,39 @@ export default function DriverTabs() {
 				name="notifications"
 				options={{
 					title: 'Thông báo',
-					tabBarIcon: ({ color }) => <IconSymbol size={24} name="notifications" color={color} />,
+					tabBarIcon: ({ color }) => (
+						<View style={{ position: 'relative' }}>
+							<IconSymbol size={24} name="notifications" color={color} />
+							{unreadCount > 0 && (
+								<View
+									style={{
+										position: 'absolute',
+										top: -4,
+										right: -8,
+										backgroundColor: '#F55555',
+										borderRadius: 10,
+										minWidth: 18,
+										height: 18,
+										alignItems: 'center',
+										justifyContent: 'center',
+										paddingHorizontal: 4,
+										borderWidth: 2,
+										borderColor: '#0A0A0A',
+									}}
+								>
+									<Text
+										style={{
+											color: '#FFFFFF',
+											fontSize: 10,
+											fontWeight: '700',
+										}}
+									>
+										{unreadCount > 99 ? '99+' : unreadCount}
+									</Text>
+								</View>
+							)}
+						</View>
+					),
 				}}
 			/>
 			<Tabs.Screen
@@ -75,6 +133,12 @@ export default function DriverTabs() {
 				}}
 			/>
 			<Tabs.Screen
+				name="incidents/[id]"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
 				name="change-password"
 				options={{
 					href: null,
@@ -87,7 +151,19 @@ export default function DriverTabs() {
 				}}
 			/>
 			<Tabs.Screen
+				name="statistics"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
 				name="edit-profile"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
+				name="emergency-contacts"
 				options={{
 					href: null,
 				}}
@@ -100,6 +176,12 @@ export default function DriverTabs() {
 			/>
 			<Tabs.Screen
 				name="terms"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
+				name="dev-tools"
 				options={{
 					href: null,
 				}}

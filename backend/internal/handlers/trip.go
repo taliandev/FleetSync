@@ -419,7 +419,7 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	}
 	defer tx.Rollback()
 
-	// Create trip
+	// Create trip with pending_acceptance status
 	tripID := uuid.New()
 	query := `
 		INSERT INTO trips (id, trip_code, vehicle_id, driver_id, manager_id,
@@ -435,12 +435,12 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	var createdAt time.Time
 	err = tx.QueryRow(query,
 		tripID, tripCode, req.VehicleID, req.DriverID, managerID,
-		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "assigned",
+		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "pending_acceptance",
 		scheduledStart, scheduledEnd, estimatedDistance, estimatedDuration, req.Notes,
 	).Scan(&createdID, &createdCode, &createdAt)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể tạo chuyến đi"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Không thể tạo chuyến đi: %v", err)})
 		return
 	}
 
@@ -508,8 +508,8 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 			cargoID := uuid.New()
 			_, err = tx.Exec(`
 				INSERT INTO trip_cargo (
-					id, trip_id, product_id, quantity, unit, weight, volume, status, notes
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
+					id, trip_id, product_id, quantity, unit, weight, volume, status, notes, created_at, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, 'planned', $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 			`, cargoID, createdID, item.ProductID, item.Quantity, productUnit,
 				sql.NullFloat64{Float64: itemWeight, Valid: itemWeight > 0},
 				sql.NullFloat64{Float64: itemVolume, Valid: itemVolume > 0},
@@ -517,7 +517,7 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 			
 			if err != nil {
 				tx.Rollback()
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể thêm hàng hóa vào chuyến"})
+				c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Không thể thêm hàng hóa vào chuyến: %v", err)})
 				return
 			}
 			
@@ -557,17 +557,18 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	}
 
 	// Update vehicle status to in_use
-	_, err = tx.Exec("UPDATE vehicles SET status = 'in_use', current_driver_id = $1 WHERE id = $2",
-		req.DriverID, req.VehicleID)
+	_, err = tx.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", req.VehicleID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái xe"})
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Không thể cập nhật trạng thái xe: %v", err)})
 		return
 	}
 
-	// Update driver status to on_trip
-	_, err = tx.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", req.DriverID)
+	// Update driver status to assigned
+	_, err = tx.Exec("UPDATE drivers SET status = 'assigned' WHERE user_id = $1", req.DriverID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái tài xế"})
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Không thể cập nhật trạng thái tài xế: %v", err)})
 		return
 	}
 
@@ -577,14 +578,15 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		return
 	}
 
-	// Send notification to driver
-	_ = CreateNotification(h.DB, req.DriverID, "trip_assigned",
-		"Chuyến mới được giao",
-		fmt.Sprintf("Bạn được giao chuyến %s với %d mặt hàng. Thời gian xuất phát: %s", 
+	// Send notification to driver for acceptance
+	_ = CreateNotification(h.DB, req.DriverID, "trip_pending_acceptance",
+		"Chuyến mới cần xác nhận",
+		fmt.Sprintf("Bạn có chuyến %s với %d mặt hàng. Vui lòng xác nhận chấp nhận hoặc từ chối. Thời gian xuất phát: %s", 
 			createdCode, cargoCount, scheduledStart.Format("15:04 02/01/2006")),
 		map[string]interface{}{
 			"trip_id":   createdID.String(),
 			"trip_code": createdCode,
+			"action_required": true,
 		})
 
 	response := gin.H{
@@ -717,9 +719,9 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 	// Update related entities based on new status
 	switch req.Status {
 	case "in_progress":
-		// Keep vehicle and driver as in_use/on_trip
+		// Keep vehicle and driver as in_use/assigned
 		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
-		_, _ = h.DB.Exec("UPDATE drivers SET status = 'on_trip' WHERE user_id = $1", driverID)
+		_, _ = h.DB.Exec("UPDATE drivers SET status = 'assigned' WHERE user_id = $1", driverID)
 		
 		// Notify manager
 		var managerID uuid.UUID
@@ -732,7 +734,7 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 
 	case "completed":
 		// Free up vehicle and driver
-		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available' WHERE id = $1", vehicleID)
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
 		
 		// AUTO STOCK MOVEMENT - Process cargo delivery
@@ -749,7 +751,7 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 
 	case "cancelled":
 		// Free up vehicle and driver
-		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available' WHERE id = $1", vehicleID)
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
 		
 		// Unreserve cargo inventory
@@ -966,7 +968,7 @@ func (h *TripHandler) DeleteTrip(c *gin.Context) {
 
 	// Free up resources if needed
 	if status == "assigned" {
-		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available', current_driver_id = NULL WHERE id = $1", vehicleID)
+		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'available' WHERE id = $1", vehicleID)
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
 	}
 
@@ -980,7 +982,7 @@ func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
 	rows, err := h.DB.Query(`
 		SELECT product_id, quantity
 		FROM trip_cargo
-		WHERE trip_id = $1 AND status = 'pending'
+		WHERE trip_id = $1 AND status = 'planned'
 	`, tripID)
 	if err != nil {
 		return err
@@ -1007,7 +1009,7 @@ func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
 	_, err = h.DB.Exec(`
 		UPDATE trip_cargo
 		SET status = 'cancelled'
-		WHERE trip_id = $1 AND status = 'pending'
+		WHERE trip_id = $1 AND status = 'planned'
 	`, tripID)
 
 	return err
@@ -1109,4 +1111,334 @@ func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWareho
 	}
 
 	return tx.Commit()
+}
+
+
+// AcceptTrip allows driver to accept a pending trip
+func (h *TripHandler) AcceptTrip(c *gin.Context) {
+	tripID := c.Param("id")
+	tripUUID, err := uuid.Parse(tripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
+		return
+	}
+
+	userRole, _ := c.Get("user_role")
+	userID, _ := c.Get("user_id")
+	userUUID := userID.(uuid.UUID)
+
+	fmt.Printf("[AcceptTrip] User: %s, Role: %s, Trip: %s\n", userUUID, userRole, tripUUID)
+
+	// Only driver can accept
+	if userRole != "driver" {
+		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Chỉ tài xế mới có thể chấp nhận chuyến (role hiện tại: %s)", userRole)})
+		return
+	}
+
+	// Get trip info
+	var currentStatus string
+	var driverID, managerID uuid.UUID
+	var tripCode string
+	err = h.DB.QueryRow(`
+		SELECT status, driver_id, manager_id, trip_code
+		FROM trips WHERE id = $1
+	`, tripUUID).Scan(&currentStatus, &driverID, &managerID, &tripCode)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Lỗi truy vấn dữ liệu: %v", err)})
+		return
+	}
+
+	fmt.Printf("[AcceptTrip] Trip status: %s, Driver: %s, User: %s\n", currentStatus, driverID, userUUID)
+
+	// Check if this driver owns the trip
+	if driverID != userUUID {
+		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("Bạn không có quyền chấp nhận chuyến này (trip driver: %s, your id: %s)", driverID, userUUID)})
+		return
+	}
+
+	// Check if trip is pending acceptance
+	if currentStatus != "pending_acceptance" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Chuyến đi không ở trạng thái chờ xác nhận (trạng thái hiện tại: %s)", currentStatus)})
+		return
+	}
+
+	// Update trip status to assigned
+	now := time.Now()
+	result, err := h.DB.Exec(`
+		UPDATE trips 
+		SET status = 'assigned', accepted_at = $1, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $2
+	`, now, tripUUID)
+	
+	if err != nil {
+		fmt.Printf("[AcceptTrip] Update error: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Không thể cập nhật trạng thái: %v", err)})
+		return
+	}
+	
+	rowsAffected, _ := result.RowsAffected()
+	fmt.Printf("[AcceptTrip] Updated %d rows\n", rowsAffected)
+
+	// Notify manager
+	_ = CreateNotification(h.DB, managerID, "trip",
+		"Tài xế đã chấp nhận chuyến",
+		fmt.Sprintf("Tài xế đã chấp nhận chuyến %s", tripCode),
+		map[string]interface{}{
+			"trip_id": tripUUID.String(),
+			"trip_code": tripCode,
+		})
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Đã chấp nhận chuyến đi",
+		"status": "assigned",
+		"accepted_at": now,
+	})
+}
+
+// RequestRejection allows driver to request rejection with reason (needs manager approval)
+func (h *TripHandler) RequestRejection(c *gin.Context) {
+	tripID := c.Param("id")
+	tripUUID, err := uuid.Parse(tripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
+		return
+	}
+
+	userRole, _ := c.Get("user_role")
+	userID, _ := c.Get("user_id")
+	userUUID := userID.(uuid.UUID)
+
+	// Only driver can reject
+	if userRole != "driver" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Chỉ tài xế mới có thể từ chối chuyến"})
+		return
+	}
+
+	var req models.RequestRejectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Vui lòng chọn danh mục và nhập lý do (tối thiểu 10 ký tự)"})
+		return
+	}
+
+	// Get trip info
+	var currentStatus string
+	var driverID, managerID, vehicleID uuid.UUID
+	var tripCode string
+	var originWarehouseID uuid.UUID
+	err = h.DB.QueryRow(`
+		SELECT status, driver_id, manager_id, trip_code, vehicle_id, origin_warehouse_id
+		FROM trips WHERE id = $1
+	`, tripUUID).Scan(&currentStatus, &driverID, &managerID, &tripCode, &vehicleID, &originWarehouseID)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+
+	// Check if this driver owns the trip
+	if driverID != userUUID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Bạn không có quyền từ chối chuyến này"})
+		return
+	}
+
+	// Check if trip is pending acceptance
+	if currentStatus != "pending_acceptance" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Chuyến đi không ở trạng thái chờ xác nhận"})
+		return
+	}
+
+	// Update trip status to pending_rejection (waiting manager approval)
+	now := time.Now()
+	_, err = h.DB.Exec(`
+		UPDATE trips 
+		SET status = 'pending_rejection', 
+		    rejection_requested_at = $1, 
+		    rejection_category = $2,
+		    rejection_reason = $3, 
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $4
+	`, now, req.Category, req.Reason, tripUUID)
+	
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể gửi yêu cầu từ chối"})
+		return
+	}
+
+	// Category labels for notification
+	categoryLabels := map[string]string{
+		"vehicle_issue":          "Xe hỏng",
+		"personal_issue":         "Ốm/sự cố cá nhân",
+		"overtime_violation":     "Quá tải, vi phạm luật thời gian lái xe",
+		"restricted_area":        "Chưa được cấp phép vào địa bàn đặc biệt",
+		"other":                  "Lý do khác",
+	}
+
+	// Notify manager for approval
+	_ = CreateNotification(h.DB, managerID, "trip_rejection_request",
+		"Tài xế yêu cầu từ chối chuyến",
+		fmt.Sprintf("Tài xế yêu cầu từ chối chuyến %s. Danh mục: %s. Lý do: %s", 
+			tripCode, categoryLabels[req.Category], req.Reason),
+		map[string]interface{}{
+			"trip_id":            tripUUID.String(),
+			"trip_code":          tripCode,
+			"rejection_category": req.Category,
+			"rejection_reason":   req.Reason,
+			"action_required":    true,
+		})
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Đã gửi yêu cầu từ chối. Chờ manager phê duyệt.",
+		"status": "pending_rejection",
+		"requested_at": now,
+	})
+}
+
+
+// ApproveRejection allows manager to approve or deny driver's rejection request
+func (h *TripHandler) ApproveRejection(c *gin.Context) {
+	tripID := c.Param("id")
+	tripUUID, err := uuid.Parse(tripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID chuyến đi không hợp lệ"})
+		return
+	}
+
+	userRole, _ := c.Get("user_role")
+	userID, _ := c.Get("user_id")
+	userUUID := userID.(uuid.UUID)
+
+	// Only manager/admin can approve
+	if userRole != "manager" && userRole != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Chỉ manager mới có thể phê duyệt"})
+		return
+	}
+
+	var req models.ApproveRejectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Get trip info
+	var currentStatus string
+	var driverID, vehicleID, originWarehouseID uuid.UUID
+	var tripCode, rejectionReason string
+	var rejectionCategory *string
+	err = h.DB.QueryRow(`
+		SELECT status, driver_id, vehicle_id, trip_code, origin_warehouse_id, rejection_reason, rejection_category
+		FROM trips WHERE id = $1
+	`, tripUUID).Scan(&currentStatus, &driverID, &vehicleID, &tripCode, &originWarehouseID, &rejectionReason, &rejectionCategory)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+
+	// Check if trip is pending rejection
+	if currentStatus != "pending_rejection" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Chuyến đi không ở trạng thái chờ phê duyệt từ chối"})
+		return
+	}
+
+	now := time.Now()
+
+	if req.Approved {
+		// Manager approved rejection - reject the trip
+		tx, err := h.DB.Begin()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể bắt đầu transaction"})
+			return
+		}
+		defer tx.Rollback()
+
+		// Update trip status to rejected
+		_, err = tx.Exec(`
+			UPDATE trips 
+			SET status = 'rejected', 
+			    rejected_at = $1, 
+			    rejection_approved_by = $2,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE id = $3
+		`, now, userUUID, tripUUID)
+		
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái"})
+			return
+		}
+
+		// Free up vehicle and driver
+		_, _ = tx.Exec("UPDATE vehicles SET status = 'available' WHERE id = $1", vehicleID)
+		_, _ = tx.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
+
+		// Unreserve cargo inventory
+		h.unreserveTripCargo(tripUUID, originWarehouseID)
+
+		if err = tx.Commit(); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể hoàn tất phê duyệt"})
+			return
+		}
+
+		// Notify driver
+		_ = CreateNotification(h.DB, driverID, "trip",
+			"Yêu cầu từ chối đã được chấp thuận",
+			fmt.Sprintf("Manager đã chấp thuận yêu cầu từ chối chuyến %s", tripCode),
+			map[string]interface{}{
+				"trip_id": tripUUID.String(),
+				"trip_code": tripCode,
+			})
+
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Đã phê duyệt từ chối chuyến",
+			"status": "rejected",
+		})
+	} else {
+		// Manager denied rejection - back to pending_acceptance
+		_, err = h.DB.Exec(`
+			UPDATE trips 
+			SET status = 'pending_acceptance',
+			    rejection_requested_at = NULL,
+			    rejection_category = NULL,
+			    rejection_reason = NULL,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE id = $1
+		`, tripUUID)
+		
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể cập nhật trạng thái"})
+			return
+		}
+
+		// Notify driver - must accept the trip
+		notificationMsg := "Yêu cầu từ chối không được chấp thuận. Vui lòng chấp nhận chuyến đi."
+		if req.Note != nil && *req.Note != "" {
+			notificationMsg = fmt.Sprintf("Yêu cầu từ chối không được chấp thuận. Lý do: %s", *req.Note)
+		}
+
+		_ = CreateNotification(h.DB, driverID, "trip",
+			"Yêu cầu từ chối bị từ chối",
+			fmt.Sprintf("Manager không chấp thuận yêu cầu từ chối chuyến %s. %s", tripCode, notificationMsg),
+			map[string]interface{}{
+				"trip_id": tripUUID.String(),
+				"trip_code": tripCode,
+				"action_required": true,
+			})
+
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Đã từ chối yêu cầu. Driver phải chấp nhận chuyến.",
+			"status": "pending_acceptance",
+		})
+	}
 }

@@ -54,20 +54,23 @@ export default function ChangePasswordScreen() {
 
 	return (
 		<ThemedView style={styles.container}>
+			{/* Header */}
 			<View style={styles.header}>
 				<TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-					<ThemedText style={styles.backText}>← Quay lại</ThemedText>
+					<ThemedText style={styles.backText}>←</ThemedText>
 				</TouchableOpacity>
-				<ThemedText type="title">Đổi mật khẩu</ThemedText>
+				<ThemedText style={styles.headerTitle}>Đổi mật khẩu</ThemedText>
+				<View style={{ width: 40 }} />
 			</View>
 
 			<View style={styles.content}>
 				<View style={styles.form}>
+					{/* Current Password */}
 					<View style={styles.inputGroup}>
-						<ThemedText style={styles.label}>Mật khẩu hiện tại</ThemedText>
+						<ThemedText style={styles.label}>MẬT KHẨU HIỆN TẠI</ThemedText>
 						<TextInput
 							style={styles.input}
-							placeholder="Nhập mật khẩu hiện tại"
+							placeholder="••••••••"
 							placeholderTextColor="#6B7280"
 							secureTextEntry
 							value={currentPassword}
@@ -76,24 +79,27 @@ export default function ChangePasswordScreen() {
 						/>
 					</View>
 
+					{/* New Password */}
 					<View style={styles.inputGroup}>
-						<ThemedText style={styles.label}>Mật khẩu mới</ThemedText>
+						<ThemedText style={styles.label}>MẬT KHẨU MỚI</ThemedText>
 						<TextInput
 							style={styles.input}
-							placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)"
+							placeholder="••••••••"
 							placeholderTextColor="#6B7280"
 							secureTextEntry
 							value={newPassword}
 							onChangeText={setNewPassword}
 							autoCapitalize="none"
 						/>
+						<ThemedText style={styles.helperText}>Tối thiểu 6 ký tự</ThemedText>
 					</View>
 
+					{/* Confirm Password */}
 					<View style={styles.inputGroup}>
-						<ThemedText style={styles.label}>Xác nhận mật khẩu mới</ThemedText>
+						<ThemedText style={styles.label}>XÁC NHẬN MẬT KHẨU</ThemedText>
 						<TextInput
 							style={styles.input}
-							placeholder="Nhập lại mật khẩu mới"
+							placeholder="••••••••"
 							placeholderTextColor="#6B7280"
 							secureTextEntry
 							value={confirmPassword}
@@ -102,15 +108,18 @@ export default function ChangePasswordScreen() {
 						/>
 					</View>
 
-					<View style={styles.hint}>
-						<ThemedText style={styles.hintText}>
-							• Mật khẩu phải có ít nhất 6 ký tự{'\n'}
-							• Nên sử dụng kết hợp chữ, số và ký tự đặc biệt{'\n'}
-							• Không sử dụng mật khẩu dễ đoán
+					{/* Security Tips */}
+					<View style={styles.tipsCard}>
+						<ThemedText style={styles.tipsTitle}>💡 Bảo mật</ThemedText>
+						<ThemedText style={styles.tipsText}>
+							• Sử dụng mật khẩu mạnh{'\n'}
+							• Kết hợp chữ, số và ký tự đặc biệt{'\n'}
+							• Không chia sẻ mật khẩu
 						</ThemedText>
 					</View>
 				</View>
 
+				{/* Submit Button */}
 				<TouchableOpacity
 					onPress={handleChangePassword}
 					style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
@@ -119,7 +128,7 @@ export default function ChangePasswordScreen() {
 					{loading ? (
 						<ActivityIndicator color="#1A1A1A" />
 					) : (
-						<ThemedText style={styles.submitBtnText}>Đổi mật khẩu</ThemedText>
+						<ThemedText style={styles.submitBtnText}>CẬP NHẬT MẬT KHẨU</ThemedText>
 					)}
 				</TouchableOpacity>
 			</View>

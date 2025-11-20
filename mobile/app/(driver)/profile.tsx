@@ -1,16 +1,94 @@
-import React from 'react';
-import { StyleSheet, TouchableOpacity, View, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, TouchableOpacity, View, ScrollView, Image, Alert, ActivityIndicator } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useAuth } from '@/store/auth';
 import { router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import { api, API_BASE_URL } from '@/lib/api';
 
 export default function ProfileScreen() {
-	const { user, signOut } = useAuth();
+	const { user, signOut, refreshProfile } = useAuth();
+	const [uploading, setUploading] = useState(false);
 
 	const handleLogout = async () => {
 		await signOut();
 		router.replace('/login');
+	};
+
+	const pickImage = async () => {
+		// Request permission
+		const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+		if (status !== 'granted') {
+			Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền truy cập thư viện ảnh');
+			return;
+		}
+
+		// Pick image
+		const result = await ImagePicker.launchImageLibraryAsync({
+			mediaTypes: ImagePicker.MediaTypeOptions.Images,
+			allowsEditing: true,
+			aspect: [1, 1],
+			quality: 0.8,
+		});
+
+		if (!result.canceled && result.assets[0]) {
+			await uploadAvatar(result.assets[0].uri);
+		}
+	};
+
+	const takePhoto = async () => {
+		// Request permission
+		const { status } = await ImagePicker.requestCameraPermissionsAsync();
+		if (status !== 'granted') {
+			Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền truy cập camera');
+			return;
+		}
+
+		// Take photo
+		const result = await ImagePicker.launchCameraAsync({
+			allowsEditing: true,
+			aspect: [1, 1],
+			quality: 0.8,
+		});
+
+		if (!result.canceled && result.assets[0]) {
+			await uploadAvatar(result.assets[0].uri);
+		}
+	};
+
+	const uploadAvatar = async (imageUri: string) => {
+		try {
+			setUploading(true);
+			
+			// Upload image
+			const uploadResult = await api.uploadImage(imageUri);
+			
+			// Update profile with new avatar URL
+			await api.updateProfile({ avatar_url: uploadResult.url });
+			
+			// Refresh profile to get updated data
+			await refreshProfile();
+			
+			Alert.alert('Thành công', 'Đã cập nhật ảnh đại diện');
+		} catch (error) {
+			console.error('Upload failed:', error);
+			Alert.alert('Lỗi', 'Không thể tải ảnh lên. Vui lòng thử lại.');
+		} finally {
+			setUploading(false);
+		}
+	};
+
+	const showAvatarOptions = () => {
+		Alert.alert(
+			'Chọn ảnh đại diện',
+			'',
+			[
+				{ text: 'Chụp ảnh', onPress: takePhoto },
+				{ text: 'Chọn từ thư viện', onPress: pickImage },
+				{ text: 'Hủy', style: 'cancel' },
+			]
+		);
 	};
 
 	return (
@@ -18,13 +96,28 @@ export default function ProfileScreen() {
 			<ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
 				{/* Header Section */}
 				<View style={styles.header}>
-					<View style={styles.avatarContainer}>
-						<View style={styles.avatar}>
-							<ThemedText style={styles.avatarText}>
-								{user?.full_name?.charAt(0).toUpperCase() ?? 'D'}
-							</ThemedText>
+					<TouchableOpacity style={styles.avatarContainer} onPress={showAvatarOptions} disabled={uploading}>
+						{user?.avatar_url ? (
+							<Image 
+								source={{ uri: `${API_BASE_URL.replace('/api', '')}${user.avatar_url}` }} 
+								style={styles.avatarImage}
+							/>
+						) : (
+							<View style={styles.avatar}>
+								<ThemedText style={styles.avatarText}>
+									{user?.full_name?.charAt(0).toUpperCase() ?? 'D'}
+								</ThemedText>
+							</View>
+						)}
+						{uploading && (
+							<View style={styles.uploadingOverlay}>
+								<ActivityIndicator color="#FFFFFF" />
+							</View>
+						)}
+						<View style={styles.cameraIcon}>
+							<ThemedText style={styles.cameraIconText}>📷</ThemedText>
 						</View>
-					</View>
+					</TouchableOpacity>
 					<ThemedText style={styles.name}>{user?.full_name ?? 'Driver'}</ThemedText>
 					<ThemedText style={styles.email}>{user?.email ?? ''}</ThemedText>
 					<View style={styles.statusContainer}>
@@ -54,6 +147,16 @@ export default function ProfileScreen() {
 					</View>
 				</View>
 
+				{/* Statistics Section */}
+				<View style={styles.section}>
+					<ThemedText style={styles.sectionTitle}>Thống kê</ThemedText>
+					<View style={styles.card}>
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/statistics')}>
+							<ThemedText style={[styles.actionText, { color: '#F2C94C' }]}>📊 Xem thống kê cá nhân</ThemedText>
+						</TouchableOpacity>
+					</View>
+				</View>
+
 				{/* Actions Section */}
 				<View style={styles.section}>
 					<ThemedText style={styles.sectionTitle}>Cài đặt</ThemedText>
@@ -64,6 +167,10 @@ export default function ProfileScreen() {
 						<View style={styles.divider} />
 						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/change-password')}>
 							<ThemedText style={styles.actionText}>Đổi mật khẩu</ThemedText>
+						</TouchableOpacity>
+						<View style={styles.divider} />
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/emergency-contacts')}>
+							<ThemedText style={[styles.actionText, { color: '#ef4444' }]}>🚨 Liên hệ khẩn cấp</ThemedText>
 						</TouchableOpacity>
 						<View style={styles.divider} />
 						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/notifications')}>
@@ -86,6 +193,10 @@ export default function ProfileScreen() {
 						<View style={styles.divider} />
 						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/privacy')}>
 							<ThemedText style={styles.actionText}>Chính sách bảo mật</ThemedText>
+						</TouchableOpacity>
+						<View style={styles.divider} />
+						<TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(driver)/dev-tools')}>
+							<ThemedText style={[styles.actionText, { color: '#3b82f6' }]}>🛠️ Developer Tools</ThemedText>
 						</TouchableOpacity>
 					</View>
 				</View>
@@ -118,6 +229,7 @@ const styles = StyleSheet.create({
 	},
 	avatarContainer: {
 		marginBottom: 16,
+		position: 'relative',
 	},
 	avatar: {
 		width: 96,
@@ -127,10 +239,45 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
+	avatarImage: {
+		width: 96,
+		height: 96,
+		borderRadius: 48,
+		backgroundColor: '#1A1A1A',
+	},
 	avatarText: {
 		fontSize: 40,
 		fontWeight: '900',
 		color: '#1A1A1A',
+	},
+	cameraIcon: {
+		position: 'absolute',
+		bottom: 0,
+		right: 0,
+		width: 32,
+		height: 32,
+		borderRadius: 16,
+		backgroundColor: '#F2C94C',
+		alignItems: 'center',
+		justifyContent: 'center',
+		borderWidth: 3,
+		borderColor: '#0A0A0A',
+	},
+	cameraIconText: {
+		fontSize: 16,
+	},
+	uploadingOverlay: {
+		position: 'absolute',
+		top: 0,
+		left: 0,
+		right: 0,
+		bottom: 0,
+		width: 96,
+		height: 96,
+		borderRadius: 48,
+		backgroundColor: 'rgba(0, 0, 0, 0.6)',
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	name: {
 		fontSize: 28,

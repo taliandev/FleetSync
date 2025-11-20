@@ -37,6 +37,7 @@ type DriverWithVehicle struct {
 	LicensePlate    *string    `json:"license_plate,omitempty"`
 	VehicleType     *string    `json:"vehicle_type,omitempty"`
 	UserEmail       *string    `json:"user_email,omitempty"`
+	AvatarURL       *string    `json:"avatar_url,omitempty"`
 	HasAccount      bool       `json:"has_account"`
 }
 

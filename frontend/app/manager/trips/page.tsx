@@ -75,16 +75,22 @@ export default function ManagerTripsPage() {
   const getStatusBadge = (status: string) => {
     const colors: Record<string, string> = {
       pending: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
-      assigned: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400',
-      in_progress: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
-      completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
-      cancelled: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
+      pending_acceptance: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400',
+      pending_rejection: 'bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-400 animate-pulse',
+      assigned: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
+      in_progress: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
+      completed: 'bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-400',
+      rejected: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
+      cancelled: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
     }
     const labels: Record<string, string> = {
       pending: 'Chờ xử lý',
-      assigned: 'Đã gán',
-      in_progress: 'Đang thực hiện',
+      pending_acceptance: 'Chờ xác nhận',
+      pending_rejection: '⚠️ Chờ duyệt từ chối',
+      assigned: 'Đã nhận',
+      in_progress: 'Đang chạy',
       completed: 'Hoàn thành',
+      rejected: 'Đã từ chối',
       cancelled: 'Đã hủy',
     }
     return (

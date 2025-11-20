@@ -5,6 +5,7 @@ import (
 
 	"slog-backend/internal/auth"
 	"slog-backend/internal/handlers"
+	"slog-backend/internal/middleware"
 	"slog-backend/internal/tracking"
 
 	"github.com/gin-contrib/cors"
@@ -14,16 +15,23 @@ import (
 func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	r := gin.Default()
 
-	// CORS configuration
+	// Error handler middleware (must be first)
+	r.Use(middleware.ErrorHandler())
+	
+	// Serve static files (uploads)
+	r.Static("/uploads", "./uploads")
+
+	// CORS configuration - Allow all origins for development
 	config := cors.DefaultConfig()
-	config.AllowOrigins = []string{"http://localhost:3000", "http://localhost:19006"}
+	config.AllowAllOrigins = true
 	config.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 	config.AllowHeaders = []string{"Origin", "Content-Type", "Authorization"}
-	config.AllowCredentials = true
+	config.AllowCredentials = false // Must be false when AllowAllOrigins is true
 	r.Use(cors.New(config))
 
 	// Initialize handlers
 	authHandler := &handlers.AuthHandler{DB: db}
+	uploadHandler := &handlers.UploadHandler{UploadDir: "./uploads"}
 	tripHandler := &handlers.TripHandler{DB: db}
 	gpsHandler := &handlers.GPSHandler{DB: db}
 	trackingHandler := handlers.NewTrackingHandler(trackingSvc)
@@ -38,6 +46,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	settingHandler := &handlers.SettingHandler{DB: db}
 	productHandler := &handlers.ProductHandler{DB: db}
 	inventoryHandler := &handlers.InventoryHandler{DB: db}
+	sosHandler := &handlers.SOSHandler{DB: db}
 
 	// Public routes
 	api := r.Group("/api")
@@ -51,6 +60,11 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	{
 		// Auth
 		protected.GET("/auth/profile", authHandler.GetProfile)
+		protected.PUT("/auth/profile", authHandler.UpdateProfile)
+		protected.POST("/auth/change-password", authHandler.ChangePassword)
+		
+		// Upload
+		protected.POST("/upload/image", uploadHandler.UploadImage)
 
 		// Trips
 		protected.GET("/trips", tripHandler.GetTrips)
@@ -59,6 +73,16 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.PUT("/trips/:id", auth.RoleMiddleware("admin", "manager"), tripHandler.UpdateTrip)
 		protected.DELETE("/trips/:id", auth.RoleMiddleware("admin", "manager"), tripHandler.DeleteTrip)
 		protected.PATCH("/trips/:id/status", tripHandler.UpdateTripStatus)
+		protected.POST("/trips/:id/accept", auth.RoleMiddleware("driver"), tripHandler.AcceptTrip)
+		protected.POST("/trips/:id/request-rejection", auth.RoleMiddleware("driver"), tripHandler.RequestRejection)
+		protected.POST("/trips/:id/approve-rejection", auth.RoleMiddleware("admin", "manager"), tripHandler.ApproveRejection)
+		
+		// Fuel Tracking (Trip-based)
+		protected.POST("/trips/:id/fuel-start", auth.RoleMiddleware("driver"), fuelHandler.StartTripFuel)
+		protected.POST("/trips/:id/refuel", auth.RoleMiddleware("driver"), fuelHandler.RefuelDuringTrip)
+		protected.POST("/trips/:id/fuel-end", auth.RoleMiddleware("driver"), fuelHandler.EndTripFuel)
+		protected.GET("/trips/:id/fuel-summary", fuelHandler.GetTripFuelSummary)
+		protected.GET("/trips/:id/fuel-records", fuelHandler.GetTripFuelRecords)
 		
 		// Trip Cargo (WMS + TMS Integration)
 		protected.GET("/trips/:id/cargo", handlers.GetTripCargo(db))
@@ -71,6 +95,10 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/gps/locations", gpsHandler.CreateGPSLocation)
 		protected.GET("/gps/trips/:trip_id/locations", gpsHandler.GetTripLocations)
 		protected.GET("/trips/:id/last-location", trackingHandler.GetLastLocation)
+		
+		// GPS Aliases (for GPS Simulator compatibility)
+		protected.POST("/trips/:id/locations", gpsHandler.CreateGPSLocation)
+		protected.GET("/trips/:id/locations", gpsHandler.GetTripLocations)
 
 		// Tracking WebSockets
 		protected.GET("/ws/tracking/driver", trackingHandler.DriverStream)
@@ -89,6 +117,23 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/incidents/:id", incidentHandler.GetIncident)
 		protected.PUT("/incidents/:id", auth.RoleMiddleware("admin", "manager"), incidentHandler.UpdateIncident)
 		protected.POST("/incidents/:id/resolve", auth.RoleMiddleware("admin", "manager"), incidentHandler.ResolveIncident)
+		
+		// Incident Enhanced Features
+		protected.POST("/incidents/:id/acknowledge", auth.RoleMiddleware("admin", "manager"), incidentHandler.AcknowledgeIncident)
+		protected.POST("/incidents/:id/escalate", auth.RoleMiddleware("admin", "manager"), incidentHandler.EscalateIncident)
+		
+		// Incident Actions (Activity Log)
+		protected.GET("/incidents/:id/actions", incidentHandler.GetIncidentActions)
+		protected.POST("/incidents/:id/actions", incidentHandler.CreateIncidentAction)
+		
+		// Incident Resources (Dispatch)
+		protected.GET("/incidents/:id/resources", incidentHandler.GetIncidentResources)
+		protected.POST("/incidents/:id/resources", auth.RoleMiddleware("admin", "manager"), incidentHandler.DispatchResource)
+		protected.PUT("/incidents/:id/resources/:resourceId", auth.RoleMiddleware("admin", "manager"), incidentHandler.UpdateResource)
+		
+		// Incident Communications
+		protected.GET("/incidents/:id/communications", incidentHandler.GetIncidentCommunications)
+		protected.POST("/incidents/:id/communications", incidentHandler.LogCommunication)
 
 		// Notifications
 		protected.GET("/notifications", notificationHandler.GetNotifications)
@@ -125,6 +170,9 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/drivers", auth.RoleMiddleware("admin", "manager"), driverHandler.CreateDriver)
 		protected.PUT("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.UpdateDriver)
 		protected.DELETE("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.DeleteDriver)
+		
+		// Driver Statistics (Driver can view their own)
+		protected.GET("/drivers/me/statistics", auth.RoleMiddleware("driver"), driverHandler.GetDriverStatistics)
 
 		// Fuel Management (Admin and Manager)
 		protected.GET("/fuel/records", fuelHandler.GetFuelRecords)
@@ -155,6 +203,21 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/warehouses/:id/inventory/count", auth.RoleMiddleware("admin", "manager"), inventoryHandler.CycleCount)
 		protected.GET("/inventory/movements", inventoryHandler.GetStockMovements)
 		protected.GET("/inventory/low-stock", inventoryHandler.GetLowStockItems)
+
+		// Emergency SOS
+		protected.POST("/sos", auth.RoleMiddleware("driver"), sosHandler.CreateSOS)
+		protected.GET("/sos/active", auth.RoleMiddleware("admin", "manager"), sosHandler.GetActiveSOS)
+		protected.GET("/sos/history", sosHandler.GetSOSHistory)
+		protected.GET("/sos/:id", sosHandler.GetSOSDetail)
+		protected.POST("/sos/:id/acknowledge", auth.RoleMiddleware("admin", "manager"), sosHandler.AcknowledgeSOS)
+		protected.PUT("/sos/:id/status", auth.RoleMiddleware("admin", "manager"), sosHandler.UpdateSOSStatus)
+		protected.GET("/sos/:id/actions", sosHandler.GetSOSActions)
+		protected.POST("/sos/:id/actions", sosHandler.AddSOSAction)
+		
+		// Emergency Contacts (Driver only)
+		protected.GET("/emergency-contacts", auth.RoleMiddleware("driver"), sosHandler.GetEmergencyContacts)
+		protected.POST("/emergency-contacts", auth.RoleMiddleware("driver"), sosHandler.CreateEmergencyContact)
+		protected.DELETE("/emergency-contacts/:id", auth.RoleMiddleware("driver"), sosHandler.DeleteEmergencyContact)
 	}
 
 	// Health check

@@ -94,7 +94,13 @@ func RunMigrations(db *sql.DB) error {
 		manager_id UUID REFERENCES users(id),
 		origin_warehouse_id UUID NOT NULL REFERENCES warehouses(id),
 		destination_warehouse_id UUID NOT NULL REFERENCES warehouses(id),
-		status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'assigned', 'in_progress', 'completed', 'cancelled')),
+		status VARCHAR(20) DEFAULT 'pending_acceptance' CHECK (status IN ('pending_acceptance', 'assigned', 'in_progress', 'completed', 'cancelled', 'pending_rejection', 'rejected')),
+		accepted_at TIMESTAMP,
+		rejected_at TIMESTAMP,
+		rejection_reason TEXT,
+		rejection_category VARCHAR(50),
+		rejection_requested_at TIMESTAMP,
+		rejection_approved_by UUID REFERENCES users(id),
 		scheduled_start_time TIMESTAMP,
 		actual_start_time TIMESTAMP,
 		scheduled_end_time TIMESTAMP,
@@ -112,6 +118,34 @@ func RunMigrations(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_trips_status ON trips(status);
 	CREATE INDEX IF NOT EXISTS idx_trips_driver ON trips(driver_id);
 	CREATE INDEX IF NOT EXISTS idx_trips_vehicle ON trips(vehicle_id);
+
+	-- Add missing columns for trip acceptance/rejection flow (if not exists)
+	DO $$ 
+	BEGIN
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'accepted_at') THEN
+			ALTER TABLE trips ADD COLUMN accepted_at TIMESTAMP;
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'rejected_at') THEN
+			ALTER TABLE trips ADD COLUMN rejected_at TIMESTAMP;
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'rejection_reason') THEN
+			ALTER TABLE trips ADD COLUMN rejection_reason TEXT;
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'rejection_category') THEN
+			ALTER TABLE trips ADD COLUMN rejection_category VARCHAR(50);
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'rejection_requested_at') THEN
+			ALTER TABLE trips ADD COLUMN rejection_requested_at TIMESTAMP;
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'trips' AND column_name = 'rejection_approved_by') THEN
+			ALTER TABLE trips ADD COLUMN rejection_approved_by UUID REFERENCES users(id);
+		END IF;
+	END $$;
+
+	-- Fix trips status constraint (ensure it includes all statuses)
+	ALTER TABLE trips DROP CONSTRAINT IF EXISTS trips_status_check;
+	ALTER TABLE trips ADD CONSTRAINT trips_status_check 
+	CHECK (status IN ('pending_acceptance', 'assigned', 'in_progress', 'completed', 'cancelled', 'pending_rejection', 'rejected'));
 	CREATE INDEX IF NOT EXISTS idx_trips_manager ON trips(manager_id);
 
 	-- GPS Locations
@@ -323,7 +357,7 @@ func RunMigrations(db *sql.DB) error {
 	CREATE TABLE IF NOT EXISTS fuel_records (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 		vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
-		driver_id UUID REFERENCES drivers(id) ON DELETE SET NULL,
+		driver_id UUID REFERENCES users(id) ON DELETE SET NULL,
 		trip_id UUID REFERENCES trips(id) ON DELETE SET NULL,
 		record_type VARCHAR(20) NOT NULL CHECK (record_type IN ('refuel', 'consumption')),
 		
@@ -652,8 +686,418 @@ func RunMigrations(db *sql.DB) error {
 			ALTER TABLE products ADD COLUMN volume_per_unit DECIMAL(10,2); -- Volume in m³ per unit
 		END IF;
 	END $$;
+
+	-- ============================================
+	-- Migration 010: Incident Management Enhancements
+	-- ============================================
+	
+	-- Enhance incidents table
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS assigned_to UUID REFERENCES users(id);
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_by UUID REFERENCES users(id);
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS in_progress_at TIMESTAMP;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledge_deadline TIMESTAMP;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolve_deadline TIMESTAMP;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledge_sla_met BOOLEAN;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolve_sla_met BOOLEAN;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS estimated_delay_minutes INT;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS actual_delay_minutes INT;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS cost_impact DECIMAL(10,2);
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS customer_notified BOOLEAN DEFAULT FALSE;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS insurance_claimed BOOLEAN DEFAULT FALSE;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated BOOLEAN DEFAULT FALSE;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMP;
+	ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_to UUID REFERENCES users(id);
+	
+	CREATE INDEX IF NOT EXISTS idx_incidents_assigned_to ON incidents(assigned_to);
+	CREATE INDEX IF NOT EXISTS idx_incidents_acknowledged_at ON incidents(acknowledged_at);
+	CREATE INDEX IF NOT EXISTS idx_incidents_severity_status ON incidents(severity, status);
+	
+	-- Incident Action Log
+	CREATE TABLE IF NOT EXISTS incident_actions (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+		action_type VARCHAR(50) NOT NULL,
+		action_by UUID NOT NULL REFERENCES users(id),
+		description TEXT NOT NULL,
+		metadata JSONB,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	CREATE INDEX IF NOT EXISTS idx_incident_actions_incident ON incident_actions(incident_id, created_at DESC);
+	
+	-- Resource Dispatch
+	CREATE TABLE IF NOT EXISTS incident_resources (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+		resource_type VARCHAR(50) NOT NULL,
+		resource_name VARCHAR(255),
+		provider VARCHAR(255),
+		contact_phone VARCHAR(20),
+		dispatched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		arrived_at TIMESTAMP,
+		completed_at TIMESTAMP,
+		estimated_cost DECIMAL(10,2),
+		actual_cost DECIMAL(10,2),
+		status VARCHAR(50) DEFAULT 'dispatched',
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	CREATE INDEX IF NOT EXISTS idx_incident_resources_incident ON incident_resources(incident_id);
+	
+	-- Communication Log
+	CREATE TABLE IF NOT EXISTS incident_communications (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+		communication_type VARCHAR(50) NOT NULL,
+		direction VARCHAR(20) NOT NULL,
+		from_user_id UUID REFERENCES users(id),
+		to_user_id UUID REFERENCES users(id),
+		from_external VARCHAR(255),
+		to_external VARCHAR(255),
+		subject VARCHAR(255),
+		message TEXT NOT NULL,
+		duration_seconds INT,
+		attachments JSONB,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	CREATE INDEX IF NOT EXISTS idx_incident_comms_incident ON incident_communications(incident_id, created_at DESC);
+	
+	-- SLA Configuration
+	CREATE TABLE IF NOT EXISTS incident_sla_config (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		severity VARCHAR(20) NOT NULL UNIQUE,
+		acknowledge_minutes INT NOT NULL,
+		resolve_minutes INT NOT NULL,
+		escalate_after_minutes INT,
+		notify_roles JSONB,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	INSERT INTO incident_sla_config (severity, acknowledge_minutes, resolve_minutes, escalate_after_minutes, notify_roles)
+	VALUES 
+		('critical', 5, 120, 5, '["manager", "admin"]'::jsonb),
+		('high', 15, 240, 15, '["manager"]'::jsonb),
+		('medium', 30, 480, 30, '["manager"]'::jsonb),
+		('low', 60, 1440, NULL, '["manager"]'::jsonb)
+	ON CONFLICT (severity) DO NOTHING;
+	
+	-- Escalation Log
+	CREATE TABLE IF NOT EXISTS incident_escalations (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+		escalation_level INT NOT NULL,
+		escalated_from UUID REFERENCES users(id),
+		escalated_to UUID NOT NULL REFERENCES users(id),
+		reason TEXT NOT NULL,
+		auto_escalated BOOLEAN DEFAULT FALSE,
+		acknowledged BOOLEAN DEFAULT FALSE,
+		acknowledged_at TIMESTAMP,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	CREATE INDEX IF NOT EXISTS idx_incident_escalations_incident ON incident_escalations(incident_id, created_at DESC);
+
+	-- ============================================
+	-- Migration 011: Fuel Tracking in Trips
+	-- ============================================
+	
+	-- Update fuel_records record_type constraint
+	ALTER TABLE fuel_records DROP CONSTRAINT IF EXISTS fuel_records_record_type_check;
+	ALTER TABLE fuel_records ADD CONSTRAINT fuel_records_record_type_check 
+	CHECK (record_type IN ('refuel', 'consumption', 'start', 'end'));
+	
+	ALTER TABLE fuel_records ADD COLUMN IF NOT EXISTS photo_url TEXT;
+	
+	CREATE INDEX IF NOT EXISTS idx_fuel_records_trip_type ON fuel_records(trip_id, record_type);
+	
+	-- Create trip_fuel_summary table
+	CREATE TABLE IF NOT EXISTS trip_fuel_summary (
+		trip_id UUID PRIMARY KEY REFERENCES trips(id) ON DELETE CASCADE,
+		vehicle_id UUID NOT NULL REFERENCES vehicles(id),
+		driver_id UUID NOT NULL REFERENCES users(id),
+		fuel_start DECIMAL(10, 2),
+		fuel_start_photo_url TEXT,
+		fuel_start_odometer DECIMAL(10, 2),
+		fuel_start_time TIMESTAMP,
+		fuel_end DECIMAL(10, 2),
+		fuel_end_photo_url TEXT,
+		fuel_end_odometer DECIMAL(10, 2),
+		fuel_end_time TIMESTAMP,
+		total_refueled DECIMAL(10, 2) DEFAULT 0,
+		refuel_count INT DEFAULT 0,
+		total_refuel_cost DECIMAL(10, 2) DEFAULT 0,
+		fuel_consumed DECIMAL(10, 2),
+		distance_traveled DECIMAL(10, 2),
+		fuel_efficiency DECIMAL(10, 2),
+		cost_per_km DECIMAL(10, 2),
+		anomaly_detected BOOLEAN DEFAULT FALSE,
+		anomaly_reason TEXT,
+		reviewed_by UUID REFERENCES users(id),
+		reviewed_at TIMESTAMP,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	CREATE INDEX IF NOT EXISTS idx_trip_fuel_summary_vehicle ON trip_fuel_summary(vehicle_id);
+	CREATE INDEX IF NOT EXISTS idx_trip_fuel_summary_driver ON trip_fuel_summary(driver_id);
+	
+	-- Function to auto-calculate fuel metrics
+	CREATE OR REPLACE FUNCTION calculate_trip_fuel_metrics()
+	RETURNS TRIGGER AS $$
+	BEGIN
+		IF NEW.fuel_start IS NOT NULL AND NEW.fuel_end IS NOT NULL THEN
+			NEW.fuel_consumed := (NEW.fuel_start + COALESCE(NEW.total_refueled, 0)) - NEW.fuel_end;
+		END IF;
+		
+		IF NEW.fuel_start_odometer IS NOT NULL AND NEW.fuel_end_odometer IS NOT NULL THEN
+			NEW.distance_traveled := NEW.fuel_end_odometer - NEW.fuel_start_odometer;
+		END IF;
+		
+		IF NEW.fuel_consumed > 0 AND NEW.distance_traveled > 0 THEN
+			NEW.fuel_efficiency := NEW.distance_traveled / NEW.fuel_consumed;
+		END IF;
+		
+		IF NEW.total_refuel_cost > 0 AND NEW.distance_traveled > 0 THEN
+			NEW.cost_per_km := NEW.total_refuel_cost / NEW.distance_traveled;
+		END IF;
+		
+		RETURN NEW;
+	END;
+	$$ LANGUAGE plpgsql;
+	
+	DROP TRIGGER IF EXISTS trigger_calculate_fuel_metrics ON trip_fuel_summary;
+	CREATE TRIGGER trigger_calculate_fuel_metrics
+		BEFORE INSERT OR UPDATE ON trip_fuel_summary
+		FOR EACH ROW
+		EXECUTE FUNCTION calculate_trip_fuel_metrics();
+	
+	-- Function to detect fuel anomalies
+	CREATE OR REPLACE FUNCTION detect_fuel_anomalies()
+	RETURNS TRIGGER AS $$
+	DECLARE
+		vehicle_tank_capacity DECIMAL(10, 2);
+		vehicle_avg_efficiency DECIMAL(10, 2);
+	BEGIN
+		-- Get vehicle tank capacity (assume 100L if not set)
+		SELECT COALESCE(tank_capacity, 100) INTO vehicle_tank_capacity
+		FROM vehicle_fuel_status
+		WHERE vehicle_id = NEW.vehicle_id;
+		
+		IF vehicle_tank_capacity IS NULL THEN
+			vehicle_tank_capacity := 100;
+		END IF;
+		
+		-- Get vehicle average efficiency
+		SELECT COALESCE(average_fuel_efficiency, 8.0) INTO vehicle_avg_efficiency
+		FROM vehicle_fuel_status
+		WHERE vehicle_id = NEW.vehicle_id;
+		
+		IF vehicle_avg_efficiency IS NULL THEN
+			vehicle_avg_efficiency := 8.0;
+		END IF;
+		
+		-- Reset anomaly
+		NEW.anomaly_detected := FALSE;
+		NEW.anomaly_reason := NULL;
+		
+		-- Check 1: Excessive consumption (efficiency < 70% of average)
+		IF NEW.fuel_efficiency IS NOT NULL AND vehicle_avg_efficiency > 0 THEN
+			IF NEW.fuel_efficiency < (vehicle_avg_efficiency * 0.7) THEN
+				NEW.anomaly_detected := TRUE;
+				NEW.anomaly_reason := 'Tiêu thụ nhiên liệu cao bất thường (hiệu suất thấp hơn 30% so với trung bình)';
+			END IF;
+		END IF;
+		
+		-- Check 2: Impossible refuel (total > tank capacity * 1.1)
+		IF NEW.fuel_start IS NOT NULL AND NEW.total_refueled IS NOT NULL THEN
+			IF (NEW.fuel_start + NEW.total_refueled) > (vehicle_tank_capacity * 1.1) THEN
+				NEW.anomaly_detected := TRUE;
+				NEW.anomaly_reason := COALESCE(NEW.anomaly_reason || ' | ', '') || 
+					'Tổng nhiên liệu vượt quá dung tích bình';
+			END IF;
+		END IF;
+		
+		-- Check 3: Negative consumption
+		IF NEW.fuel_consumed IS NOT NULL AND NEW.fuel_consumed < 0 THEN
+			NEW.anomaly_detected := TRUE;
+			NEW.anomaly_reason := COALESCE(NEW.anomaly_reason || ' | ', '') || 
+				'Nhiên liệu còn lại nhiều hơn ban đầu (không hợp lý)';
+		END IF;
+		
+		-- Check 4: Missing refuel (consumed > start and no refuel)
+		IF NEW.fuel_consumed IS NOT NULL AND NEW.fuel_start IS NOT NULL THEN
+			IF NEW.fuel_consumed > NEW.fuel_start AND COALESCE(NEW.refuel_count, 0) = 0 THEN
+				NEW.anomaly_detected := TRUE;
+				NEW.anomaly_reason := COALESCE(NEW.anomaly_reason || ' | ', '') || 
+					'Tiêu thụ nhiều hơn nhiên liệu ban đầu nhưng không có ghi nhận đổ xăng';
+			END IF;
+		END IF;
+		
+		RETURN NEW;
+	END;
+	$$ LANGUAGE plpgsql;
+	
+	DROP TRIGGER IF EXISTS trigger_detect_fuel_anomalies ON trip_fuel_summary;
+	CREATE TRIGGER trigger_detect_fuel_anomalies
+		BEFORE INSERT OR UPDATE ON trip_fuel_summary
+		FOR EACH ROW
+		EXECUTE FUNCTION detect_fuel_anomalies();
+	
+	DROP TRIGGER IF EXISTS update_trip_fuel_summary_updated_at ON trip_fuel_summary;
+	CREATE TRIGGER update_trip_fuel_summary_updated_at 
+		BEFORE UPDATE ON trip_fuel_summary
+		FOR EACH ROW 
+		EXECUTE FUNCTION update_updated_at_column();
+
+	-- ============================================
+	-- Migration 014: User Avatar
+	-- ============================================
+	
+	-- Add avatar_url column to users table
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+	
+	CREATE INDEX IF NOT EXISTS idx_users_avatar_url ON users(avatar_url) WHERE avatar_url IS NOT NULL;
+
+	-- ============================================
+	-- Migration 015: Emergency SOS System
+	-- ============================================
+	
+	-- Emergency SOS table
+	CREATE TABLE IF NOT EXISTS emergency_sos (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		trip_id UUID REFERENCES trips(id) ON DELETE SET NULL,
+		
+		-- Location data
+		latitude DECIMAL(10, 8) NOT NULL,
+		longitude DECIMAL(11, 8) NOT NULL,
+		accuracy DECIMAL(10, 2),
+		altitude DECIMAL(10, 2),
+		speed DECIMAL(10, 2),
+		heading DECIMAL(5, 2),
+		
+		-- SOS details
+		sos_type VARCHAR(20) NOT NULL CHECK (sos_type IN ('manual', 'auto_crash', 'auto_timeout')),
+		severity VARCHAR(20) DEFAULT 'medium' CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+		status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'acknowledged', 'responding', 'resolved', 'false_alarm')),
+		
+		-- Auto-detection data
+		impact_g_force DECIMAL(5, 2),
+		speed_change DECIMAL(10, 2),
+		
+		-- Response tracking
+		acknowledged_at TIMESTAMP,
+		acknowledged_by UUID REFERENCES users(id) ON DELETE SET NULL,
+		responded_at TIMESTAMP,
+		responded_by UUID REFERENCES users(id) ON DELETE SET NULL,
+		resolved_at TIMESTAMP,
+		resolved_by UUID REFERENCES users(id) ON DELETE SET NULL,
+		
+		-- Additional info
+		driver_note TEXT,
+		responder_note TEXT,
+		media_urls TEXT[],
+		
+		-- Metadata
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	-- SOS actions/timeline table
+	CREATE TABLE IF NOT EXISTS sos_actions (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		sos_id UUID NOT NULL REFERENCES emergency_sos(id) ON DELETE CASCADE,
+		user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+		
+		action_type VARCHAR(50) NOT NULL,
+		action_data JSONB,
+		note TEXT,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	-- Emergency contacts table
+	CREATE TABLE IF NOT EXISTS emergency_contacts (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		
+		contact_name VARCHAR(100) NOT NULL,
+		contact_phone VARCHAR(20) NOT NULL,
+		relationship VARCHAR(50),
+		priority INTEGER DEFAULT 1,
+		
+		is_active BOOLEAN DEFAULT true,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		
+		UNIQUE(driver_id, contact_phone)
+	);
+	
+	-- Indexes for performance
+	CREATE INDEX IF NOT EXISTS idx_sos_driver_id ON emergency_sos(driver_id);
+	CREATE INDEX IF NOT EXISTS idx_sos_trip_id ON emergency_sos(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_sos_status ON emergency_sos(status);
+	CREATE INDEX IF NOT EXISTS idx_sos_created_at ON emergency_sos(created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_sos_severity ON emergency_sos(severity);
+	CREATE INDEX IF NOT EXISTS idx_sos_type ON emergency_sos(sos_type);
+	
+	CREATE INDEX IF NOT EXISTS idx_sos_actions_sos_id ON sos_actions(sos_id);
+	CREATE INDEX IF NOT EXISTS idx_sos_actions_created_at ON sos_actions(created_at DESC);
+	
+	CREATE INDEX IF NOT EXISTS idx_emergency_contacts_driver_id ON emergency_contacts(driver_id);
+	CREATE INDEX IF NOT EXISTS idx_emergency_contacts_priority ON emergency_contacts(priority);
+	
+	-- Trigger for emergency_sos updated_at
+	DROP TRIGGER IF EXISTS trigger_update_sos_updated_at ON emergency_sos;
+	CREATE TRIGGER trigger_update_sos_updated_at
+		BEFORE UPDATE ON emergency_sos
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+	
+	-- Trigger for emergency_contacts updated_at
+	DROP TRIGGER IF EXISTS trigger_update_emergency_contacts_updated_at ON emergency_contacts;
+	CREATE TRIGGER trigger_update_emergency_contacts_updated_at
+		BEFORE UPDATE ON emergency_contacts
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+	
+	-- View for active SOS with driver info
+	CREATE OR REPLACE VIEW active_sos_view AS
+	SELECT 
+		s.id,
+		s.driver_id,
+		u.full_name as driver_name,
+		u.phone as driver_phone,
+		u.avatar_url as driver_avatar,
+		s.trip_id,
+		s.latitude,
+		s.longitude,
+		s.accuracy,
+		s.speed,
+		s.sos_type,
+		s.severity,
+		s.status,
+		s.impact_g_force,
+		s.driver_note,
+		s.acknowledged_at,
+		s.acknowledged_by,
+		ack_user.full_name as acknowledged_by_name,
+		s.created_at,
+		s.updated_at,
+		EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.created_at)) as seconds_elapsed
+	FROM emergency_sos s
+	JOIN users u ON s.driver_id = u.id
+	LEFT JOIN users ack_user ON s.acknowledged_by = ack_user.id
+	WHERE s.status IN ('pending', 'acknowledged', 'responding')
+	ORDER BY s.created_at DESC;
 	`
 
 	_, err := db.Exec(migrationSQL)
 	return err
 }
+

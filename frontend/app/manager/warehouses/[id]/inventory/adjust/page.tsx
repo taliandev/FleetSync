@@ -103,10 +103,9 @@ export default function AdjustInventoryPage() {
     try {
       await adjustStock(warehouseId, {
         product_id: formData.product_id,
-        quantity_change: formData.movement_type === 'in' ? quantity : -quantity,
-        movement_type: formData.movement_type,
+        quantity: formData.movement_type === 'in' ? quantity : -quantity,
         reason: formData.reason.trim(),
-        reference_number: formData.reference_number.trim() || undefined,
+        notes: formData.reference_number.trim() || undefined,
       })
 
       const product = getSelectedProduct()

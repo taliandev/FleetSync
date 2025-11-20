@@ -90,6 +90,11 @@ export const deleteTrip = async (id: string) => {
   return response.data
 }
 
+export const approveRejection = async (id: string, approved: boolean, note?: string) => {
+  const response = await api.post(`/trips/${id}/approve-rejection`, { approved, note })
+  return response.data
+}
+
 // GPS API
 export const createGPSLocation = async (data: any) => {
   const response = await api.post('/gps/locations', data)
@@ -407,8 +412,93 @@ export const updateIncident = async (
   return response.data
 }
 
-export const resolveIncident = async (id: string, resolution_notes: string) => {
-  const response = await api.post(`/incidents/${id}/resolve`, { resolution_notes })
+export const resolveIncident = async (id: string, data: {
+  resolution_notes: string
+  actual_delay_minutes?: number
+  cost_impact?: number
+  customer_notified?: boolean
+  insurance_claimed?: boolean
+}) => {
+  const response = await api.post(`/incidents/${id}/resolve`, data)
+  return response.data
+}
+
+// Incident Enhanced APIs
+export const acknowledgeIncident = async (id: string, data: {
+  assigned_to?: string
+  estimated_delay_minutes?: number
+  notes?: string
+}) => {
+  const response = await api.post(`/incidents/${id}/acknowledge`, data)
+  return response.data
+}
+
+export const escalateIncident = async (id: string, data: {
+  escalated_to: string
+  escalation_level: number
+  reason: string
+}) => {
+  const response = await api.post(`/incidents/${id}/escalate`, data)
+  return response.data
+}
+
+export const getIncidentActions = async (id: string) => {
+  const response = await api.get(`/incidents/${id}/actions`)
+  return response.data
+}
+
+export const createIncidentAction = async (id: string, data: {
+  action_type: string
+  description: string
+  metadata?: any
+}) => {
+  const response = await api.post(`/incidents/${id}/actions`, data)
+  return response.data
+}
+
+export const getIncidentResources = async (id: string) => {
+  const response = await api.get(`/incidents/${id}/resources`)
+  return response.data
+}
+
+export const dispatchResource = async (id: string, data: {
+  resource_type: string
+  resource_name?: string
+  provider?: string
+  contact_phone?: string
+  estimated_cost?: number
+  notes?: string
+}) => {
+  const response = await api.post(`/incidents/${id}/resources`, data)
+  return response.data
+}
+
+export const updateResource = async (id: string, resourceId: string, data: {
+  status?: string
+  arrived_at?: string
+  completed_at?: string
+  actual_cost?: number
+  notes?: string
+}) => {
+  const response = await api.put(`/incidents/${id}/resources/${resourceId}`, data)
+  return response.data
+}
+
+export const getIncidentCommunications = async (id: string) => {
+  const response = await api.get(`/incidents/${id}/communications`)
+  return response.data
+}
+
+export const logCommunication = async (id: string, data: {
+  communication_type: string
+  direction: string
+  to_user_id?: string
+  to_external?: string
+  subject?: string
+  message: string
+  duration_seconds?: number
+}) => {
+  const response = await api.post(`/incidents/${id}/communications`, data)
   return response.data
 }
 
@@ -649,3 +739,26 @@ export const createTripWithCargo = async (data: {
   const response = await api.post('/trips', data)
   return response.data
 }
+
+// Generic API methods
+export const apiClient = {
+  async get(url: string) {
+    const response = await api.get(url);
+    return response.data;
+  },
+  async post(url: string, data?: any) {
+    const response = await api.post(url, data);
+    return response.data;
+  },
+  async put(url: string, data?: any) {
+    const response = await api.put(url, data);
+    return response.data;
+  },
+  async delete(url: string) {
+    const response = await api.delete(url);
+    return response.data;
+  },
+};
+
+// Export api for use in SOS pages
+export { api };

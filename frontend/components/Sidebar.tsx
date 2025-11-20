@@ -124,6 +124,15 @@ export default function Sidebar({ role }: SidebarProps) {
       )
     },
     {
+      name: 'Emergency SOS',
+      path: '/manager/sos',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+      )
+    },
+    {
       name: 'Routes',
       path: '/manager/routes',
       icon: (
@@ -210,53 +219,76 @@ export default function Sidebar({ role }: SidebarProps) {
         </button>
       </div>
 
-      {/* Navigation */}
-      <nav className="p-4 space-y-2">
-        {navItems.map((item) => {
-          const isActive = pathname === item.path
-          return (
-            <button
-              key={item.path}
-              onClick={() => router.push(item.path)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                isActive
-                  ? 'bg-black dark:bg-white text-white dark:text-black'
-                  : 'text-gray-600 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-black dark:hover:text-white'
-              }`}
-            >
-              {item.icon}
-              {!collapsed && (
-                <>
-                  <span className="flex-1 text-left font-medium">{item.name}</span>
-                  {item.badge && (
-                    <span className="px-2 py-0.5 bg-red-500 text-white text-xs rounded-full">
-                      {item.badge}
-                    </span>
-                  )}
-                </>
-              )}
-            </button>
-          )
-        })}
-      </nav>
+      {/* Navigation with custom scrollbar */}
+      <div className="relative flex-1 overflow-hidden">
+        {/* Top fade */}
+        <div className="absolute top-0 left-0 right-0 h-8 bg-gradient-to-b from-white dark:from-black to-transparent pointer-events-none z-10" />
+        
+        <nav 
+          className="h-full p-4 space-y-2 pb-24 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-700 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-600"
+          style={{ 
+            maxHeight: 'calc(100vh - 160px)',
+            scrollbarWidth: 'thin',
+            scrollbarColor: 'rgb(209 213 219) transparent'
+          }}
+        >
+          {navItems.map((item) => {
+            const isActive = pathname === item.path
+            return (
+              <button
+                key={item.path}
+                onClick={() => router.push(item.path)}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
+                  isActive
+                    ? 'bg-black dark:bg-white text-white dark:text-black shadow-lg'
+                    : 'text-gray-600 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-black dark:hover:text-white'
+                }`}
+              >
+                {item.icon}
+                {!collapsed && (
+                  <>
+                    <span className="flex-1 text-left font-medium">{item.name}</span>
+                    {item.badge && (
+                      <span className="px-2 py-0.5 bg-red-500 text-white text-xs rounded-full font-semibold">
+                        {item.badge}
+                      </span>
+                    )}
+                  </>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+        
+        {/* Bottom fade */}
+        <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-white dark:from-black to-transparent pointer-events-none z-10" />
+      </div>
 
       {/* User section */}
-      <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 dark:border-white/10">
-        <div className="flex items-center gap-3 px-4 py-3">
-          <div className="w-10 h-10 bg-black/5 dark:bg-white/10 rounded-full flex items-center justify-center flex-shrink-0">
-            <span className="text-black dark:text-white font-semibold">
-              {role === 'admin' ? 'A' : 'M'}
-            </span>
-          </div>
-          {!collapsed && (
+      <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-black">
+        {!collapsed ? (
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="w-10 h-10 bg-black/5 dark:bg-white/10 rounded-full flex items-center justify-center flex-shrink-0">
+              <span className="text-black dark:text-white font-semibold">
+                {role === 'admin' ? 'A' : 'M'}
+              </span>
+            </div>
             <div className="flex-1 min-w-0">
               <div className="text-black dark:text-white text-sm font-medium truncate">
-                {role === 'admin' ? 'Admin User' : 'Manager User'}
+                {role === 'admin' ? 'Admin' : 'Manager'}
               </div>
               <div className="text-gray-600 dark:text-gray-500 text-xs truncate capitalize">{role}</div>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center px-4 py-3">
+            <div className="w-10 h-10 bg-black/5 dark:bg-white/10 rounded-full flex items-center justify-center">
+              <span className="text-black dark:text-white font-semibold">
+                {role === 'admin' ? 'A' : 'M'}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

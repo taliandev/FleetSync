@@ -23,6 +23,12 @@ type Trip struct {
 	ActualDistance         *float64   `json:"actual_distance" db:"actual_distance"`
 	EstimatedDuration      *int       `json:"estimated_duration" db:"estimated_duration"`
 	ActualDuration         *int       `json:"actual_duration" db:"actual_duration"`
+	AcceptedAt             *time.Time  `json:"accepted_at" db:"accepted_at"`
+	RejectedAt             *time.Time  `json:"rejected_at" db:"rejected_at"`
+	RejectionReason        *string     `json:"rejection_reason" db:"rejection_reason"`
+	RejectionCategory      *string     `json:"rejection_category" db:"rejection_category"`
+	RejectionRequestedAt   *time.Time  `json:"rejection_requested_at" db:"rejection_requested_at"`
+	RejectionApprovedBy    *uuid.UUID  `json:"rejection_approved_by" db:"rejection_approved_by"`
 	Notes                  *string    `json:"notes" db:"notes"`
 	CreatedAt              time.Time  `json:"created_at" db:"created_at"`
 	UpdatedAt              time.Time  `json:"updated_at" db:"updated_at"`
@@ -58,5 +64,19 @@ type UpdateTripRequest struct {
 }
 
 type UpdateTripStatusRequest struct {
-	Status string `json:"status" binding:"required,oneof=assigned in_progress completed cancelled"`
+	Status string `json:"status" binding:"required,oneof=pending_acceptance assigned in_progress completed cancelled pending_rejection rejected"`
+}
+
+type AcceptTripRequest struct {
+	// No fields needed, just accept
+}
+
+type RequestRejectionRequest struct {
+	Category string `json:"category" binding:"required,oneof=vehicle_issue personal_issue overtime_violation restricted_area other"`
+	Reason   string `json:"reason" binding:"required,min=10"`
+}
+
+type ApproveRejectionRequest struct {
+	Approved bool    `json:"approved" binding:"required"`
+	Note     *string `json:"note"` // Manager's note
 }

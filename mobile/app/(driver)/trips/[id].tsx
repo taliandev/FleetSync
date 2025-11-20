@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { WS_BASE_URL, api } from '@/lib/api';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { pathDistanceKm } from '@/utils/geo';
+import { FuelStartModal, RefuelModal, FuelEndModal } from '@/components/FuelModals';
+import { TripMapWithRoutes } from '@/components/TripMapWithRoutes';
 
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
+type TabType = 'info' | 'fuel' | 'gps';
 
 export default function TripDetailScreen() {
 	const { id } = useLocalSearchParams<{ id: string }>();
@@ -21,6 +23,14 @@ export default function TripDetailScreen() {
 	const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const wsRef = useRef<WebSocket | null>(null);
+	
+	// Fuel tracking states
+	const [activeTab, setActiveTab] = useState<TabType>('info');
+	const [fuelSummary, setFuelSummary] = useState<any>(null);
+	const [fuelRecords, setFuelRecords] = useState<any[]>([]);
+	const [showFuelStartModal, setShowFuelStartModal] = useState(false);
+	const [showRefuelModal, setShowRefuelModal] = useState(false);
+	const [showFuelEndModal, setShowFuelEndModal] = useState(false);
 
 	const load = async () => {
 		const res = await api.getTrip(id!);
@@ -34,6 +44,22 @@ export default function TripDetailScreen() {
 				longitude: g.longitude, 
 				timestamp: g.created_at 
 			})));
+		}
+		
+		// Load fuel data
+		loadFuelData();
+	};
+	
+	const loadFuelData = async () => {
+		try {
+			const [summary, records] = await Promise.all([
+				api.getTripFuelSummary(id!).catch(() => null),
+				api.getTripFuelRecords(id!).catch(() => []),
+			]);
+			setFuelSummary(summary);
+			setFuelRecords(records);
+		} catch (error) {
+			console.error('Failed to load fuel data:', error);
 		}
 	};
 
@@ -85,8 +111,14 @@ export default function TripDetailScreen() {
 
 	const distanceKm = useMemo(() => pathDistanceKm(gpsPoints), [gpsPoints]);
 
+	// Reload trip data when screen is focused
+	useFocusEffect(
+		useCallback(() => {
+			load();
+		}, [id])
+	);
+
 	useEffect(() => {
-		load();
 		return () => {
 			if (intervalRef.current) {
 				clearInterval(intervalRef.current);
@@ -101,7 +133,7 @@ export default function TripDetailScreen() {
 				wsRef.current = null;
 			}
 		};
-	}, [id]);
+	}, []);
 
 	// Poll GPS points when trip is in progress
 	useEffect(() => {
@@ -135,7 +167,21 @@ export default function TripDetailScreen() {
 			return;
 		}
 
-		await api.updateTripStatus(id!, 'in_progress');
+		// Show fuel start modal first
+		setShowFuelStartModal(true);
+	};
+	
+	const handleFuelStart = async (data: any) => {
+		await api.startTripFuel(id!, data);
+		await load();
+		Alert.alert('Thành công', 'Đã ghi nhận nhiên liệu ban đầu');
+		
+		// Now start GPS tracking
+		startGpsTracking();
+	};
+	
+	const startGpsTracking = async () => {
+		// Trip status already updated by fuel-start endpoint
 		setTrip((prev: any) => (prev ? { ...prev, status: 'in_progress' } : prev));
 
 		const token = await AsyncStorage.getItem('auth_token');
@@ -234,6 +280,12 @@ export default function TripDetailScreen() {
 	};
 
 	const stopTracking = async () => {
+		// Show fuel end modal first
+		setShowFuelEndModal(true);
+	};
+	
+	const handleFuelEnd = async (data: any) => {
+		// Stop GPS tracking
 		if (intervalRef.current) {
 			clearInterval(intervalRef.current);
 			intervalRef.current = null;
@@ -243,10 +295,19 @@ export default function TripDetailScreen() {
 			wsRef.current = null;
 		}
 		setSending(false);
-		await api.updateTripStatus(id!, 'completed');
-		setTrip((prev: any) => (prev ? { ...prev, status: 'completed' } : prev));
-		Alert.alert('Hoàn tất', 'Đã kết thúc chuyến đi.');
+		
+		// Submit fuel end (this will also complete the trip)
+		await api.endTripFuel(id!, data);
+		await load();
+		
+		Alert.alert('Hoàn tất', 'Đã kết thúc chuyến đi và ghi nhận nhiên liệu.');
 		router.back();
+	};
+	
+	const handleRefuel = async (data: any) => {
+		await api.refuelDuringTrip(id!, data);
+		await loadFuelData();
+		Alert.alert('Thành công', 'Đã ghi nhận đổ xăng');
 	};
 
 	if (!trip) {
@@ -257,7 +318,7 @@ export default function TripDetailScreen() {
 		);
 	}
 
-	const confirmTrip = () => {
+	const confirmTrip = async () => {
 		Alert.alert(
 			'Xác nhận chuyến đi',
 			'Bạn có sẵn sàng nhận chuyến này không?',
@@ -265,18 +326,175 @@ export default function TripDetailScreen() {
 				{ text: 'Hủy', style: 'cancel' },
 				{
 					text: 'Xác nhận',
-					onPress: () => {
-						Alert.alert(
-							'Bắt đầu ngay?',
-							'Bạn có muốn bắt đầu chuyến đi ngay bây giờ không?',
-							[
-								{ text: 'Để sau', style: 'cancel' },
-								{ text: 'Bắt đầu ngay', onPress: startTracking },
-							]
-						);
+					onPress: async () => {
+						try {
+							// Call API to accept trip
+							await api.acceptTrip(id!);
+							await load(); // Reload trip data
+							
+							Alert.alert(
+								'Đã chấp nhận chuyến',
+								'Bạn có muốn bắt đầu chuyến đi ngay bây giờ không?',
+								[
+									{ text: 'Để sau', style: 'cancel' },
+									{ text: 'Bắt đầu ngay', onPress: startTracking },
+								]
+							);
+						} catch (error: any) {
+							Alert.alert('Lỗi', error.message || 'Không thể chấp nhận chuyến');
+						}
 					},
 				},
 			]
+		);
+	};
+
+	const renderFuelTab = () => {
+		if (!fuelSummary) {
+			return (
+				<View style={styles.emptyState}>
+					<ThemedText style={styles.emptyText}>⛽</ThemedText>
+					<ThemedText style={styles.emptyTitle}>Chưa có dữ liệu nhiên liệu</ThemedText>
+					<ThemedText style={styles.emptyHint}>
+						Bắt đầu chuyến để ghi nhận nhiên liệu
+					</ThemedText>
+				</View>
+			);
+		}
+
+		return (
+			<ScrollView style={styles.fuelContent} contentContainerStyle={styles.fuelContainer}>
+				{/* Fuel Summary Card */}
+				<View style={styles.fuelCard}>
+					<ThemedText style={styles.fuelCardTitle}>Tổng quan nhiên liệu</ThemedText>
+					
+					<View style={styles.fuelStats}>
+						<View style={styles.fuelStatRow}>
+							<View style={styles.fuelStatItem}>
+								<ThemedText style={styles.fuelStatLabel}>Ban đầu</ThemedText>
+								<ThemedText style={styles.fuelStatValue}>
+									{fuelSummary.fuel_start?.toFixed(1) || '—'} L
+								</ThemedText>
+							</View>
+							<View style={styles.fuelStatItem}>
+								<ThemedText style={styles.fuelStatLabel}>Còn lại</ThemedText>
+								<ThemedText style={styles.fuelStatValue}>
+									{fuelSummary.fuel_end?.toFixed(1) || '—'} L
+								</ThemedText>
+							</View>
+						</View>
+						
+						<View style={styles.fuelStatRow}>
+							<View style={styles.fuelStatItem}>
+								<ThemedText style={styles.fuelStatLabel}>Đã đổ</ThemedText>
+								<ThemedText style={[styles.fuelStatValue, { color: '#F2C94C' }]}>
+									{fuelSummary.total_refueled?.toFixed(1) || '0'} L
+								</ThemedText>
+							</View>
+							<View style={styles.fuelStatItem}>
+								<ThemedText style={styles.fuelStatLabel}>Tiêu thụ</ThemedText>
+								<ThemedText style={[styles.fuelStatValue, { color: '#F55555' }]}>
+									{fuelSummary.fuel_consumed?.toFixed(1) || '—'} L
+								</ThemedText>
+							</View>
+						</View>
+						
+						{fuelSummary.fuel_efficiency && (
+							<View style={styles.fuelStatRow}>
+								<View style={styles.fuelStatItem}>
+									<ThemedText style={styles.fuelStatLabel}>Hiệu suất</ThemedText>
+									<ThemedText style={[styles.fuelStatValue, { color: '#1ED760' }]}>
+										{fuelSummary.fuel_efficiency.toFixed(2)} km/L
+									</ThemedText>
+								</View>
+								<View style={styles.fuelStatItem}>
+									<ThemedText style={styles.fuelStatLabel}>Chi phí/km</ThemedText>
+									<ThemedText style={styles.fuelStatValue}>
+										{fuelSummary.cost_per_km?.toFixed(0) || '—'} đ
+									</ThemedText>
+								</View>
+							</View>
+						)}
+					</View>
+					
+					{fuelSummary.anomaly_detected && (
+						<View style={styles.anomalyBanner}>
+							<ThemedText style={styles.anomalyText}>
+								⚠️ {fuelSummary.anomaly_reason || 'Phát hiện bất thường'}
+							</ThemedText>
+						</View>
+					)}
+				</View>
+
+				{/* Fuel Timeline */}
+				<View style={styles.fuelCard}>
+					<ThemedText style={styles.fuelCardTitle}>Lịch sử nhiên liệu</ThemedText>
+					
+					{fuelRecords.length === 0 ? (
+						<ThemedText style={styles.emptyHint}>Chưa có bản ghi nào</ThemedText>
+					) : (
+						<View style={styles.timeline}>
+							{fuelRecords.map((record, index) => (
+								<View key={record.id} style={styles.timelineItem}>
+									<View style={styles.timelineDot} />
+									{index < fuelRecords.length - 1 && <View style={styles.timelineLine} />}
+									
+									<View style={styles.timelineContent}>
+										<View style={styles.timelineHeader}>
+											<ThemedText style={styles.timelineType}>
+												{record.record_type === 'start' && '🏁 Bắt đầu'}
+												{record.record_type === 'refuel' && '⛽ Đổ xăng'}
+												{record.record_type === 'end' && '🏁 Kết thúc'}
+											</ThemedText>
+											<ThemedText style={styles.timelineTime}>
+												{new Date(record.created_at).toLocaleString('vi-VN', {
+													hour: '2-digit',
+													minute: '2-digit',
+													day: '2-digit',
+													month: '2-digit',
+												})}
+											</ThemedText>
+										</View>
+										
+										{record.fuel_amount && (
+											<ThemedText style={styles.timelineDetail}>
+												Lượng: {record.fuel_amount.toFixed(1)} lít
+											</ThemedText>
+										)}
+										{record.fuel_cost && (
+											<ThemedText style={styles.timelineDetail}>
+												Chi phí: {record.fuel_cost.toLocaleString('vi-VN')} đ
+											</ThemedText>
+										)}
+										{record.station_name && (
+											<ThemedText style={styles.timelineDetail}>
+												Trạm: {record.station_name}
+											</ThemedText>
+										)}
+										{record.notes && (
+											<ThemedText style={styles.timelineNotes}>
+												{record.notes}
+											</ThemedText>
+										)}
+									</View>
+								</View>
+							))}
+						</View>
+					)}
+				</View>
+
+				{/* Action Buttons */}
+				{trip.status === 'in_progress' && (
+					<View style={styles.fuelActions}>
+						<TouchableOpacity
+							style={styles.btnRefuel}
+							onPress={() => setShowRefuelModal(true)}
+						>
+							<ThemedText style={styles.btnRefuelText}>⛽ Đổ xăng</ThemedText>
+						</TouchableOpacity>
+					</View>
+				)}
+			</ScrollView>
 		);
 	};
 
@@ -287,53 +505,48 @@ export default function TripDetailScreen() {
 				<ThemedText style={styles.tripCode}>{trip.trip_code}</ThemedText>
 			</View>
 			
-			{trip.status === 'in_progress' && mapRegion ? (
+			{/* Tabs */}
+			<View style={styles.tabs}>
+				<TouchableOpacity
+					style={[styles.tab, activeTab === 'info' && styles.tabActive]}
+					onPress={() => setActiveTab('info')}
+				>
+					<ThemedText style={[styles.tabText, activeTab === 'info' && styles.tabTextActive]}>
+						Thông tin
+					</ThemedText>
+				</TouchableOpacity>
+				<TouchableOpacity
+					style={[styles.tab, activeTab === 'fuel' && styles.tabActive]}
+					onPress={() => setActiveTab('fuel')}
+				>
+					<ThemedText style={[styles.tabText, activeTab === 'fuel' && styles.tabTextActive]}>
+						Nhiên liệu
+					</ThemedText>
+				</TouchableOpacity>
+				{trip.status === 'in_progress' && (
+					<TouchableOpacity
+						style={[styles.tab, activeTab === 'gps' && styles.tabActive]}
+						onPress={() => setActiveTab('gps')}
+					>
+						<ThemedText style={[styles.tabText, activeTab === 'gps' && styles.tabTextActive]}>
+							GPS
+						</ThemedText>
+					</TouchableOpacity>
+				)}
+			</View>
+			
+			{/* Tab Content */}
+			{activeTab === 'fuel' && renderFuelTab()}
+			
+			{activeTab === 'gps' && trip.status === 'in_progress' && mapRegion ? (
 				<View style={styles.mapContainer}>
-					<MapView style={styles.map} initialRegion={mapRegion} region={mapRegion}>
-						{/* Origin Warehouse */}
-						{trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude && (
-							<Marker
-								coordinate={{
-									latitude: trip.origin_warehouse.latitude,
-									longitude: trip.origin_warehouse.longitude,
-								}}
-								title="Kho đi"
-								description={trip.origin_warehouse.name}
-								pinColor="#F2C94C"
-							/>
-						)}
-						
-						{/* Destination Warehouse */}
-						{trip.destination_warehouse?.latitude && trip.destination_warehouse?.longitude && (
-							<Marker
-								coordinate={{
-									latitude: trip.destination_warehouse.latitude,
-									longitude: trip.destination_warehouse.longitude,
-								}}
-								title="Kho đến"
-								description={trip.destination_warehouse.name}
-								pinColor="#1ED760"
-							/>
-						)}
-						
-						{/* GPS Path */}
-						{gpsPoints.length > 0 && (
-							<Polyline
-								coordinates={gpsPoints}
-								strokeColor="#F2C94C"
-								strokeWidth={4}
-							/>
-						)}
-						
-						{/* Current Location */}
-						{currentLocation && (
-							<Marker
-								coordinate={currentLocation}
-								title="Vị trí hiện tại"
-								pinColor="#FF5555"
-							/>
-						)}
-					</MapView>
+					<TripMapWithRoutes
+						currentLocation={currentLocation}
+						originWarehouse={trip.origin_warehouse}
+						destinationWarehouse={trip.destination_warehouse}
+						gpsPoints={gpsPoints}
+						region={mapRegion}
+					/>
 					
 					<View style={styles.mapOverlay}>
 						<View style={styles.mapStats}>
@@ -351,6 +564,7 @@ export default function TripDetailScreen() {
 				</View>
 			) : null}
 			
+			{activeTab === 'info' && (
 			<ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
 				<View style={styles.infoCard}>
 					<View style={styles.infoRow}>
@@ -397,10 +611,20 @@ export default function TripDetailScreen() {
 				</View>
 
 				<View style={styles.actions}>
-					{trip.status === 'assigned' ? (
+					{trip.status === 'pending_acceptance' ? (
 						<>
 							<TouchableOpacity onPress={confirmTrip} style={styles.btnPrimary}>
-								<ThemedText style={styles.btnPrimaryText}>Xác nhận & Bắt đầu chuyến</ThemedText>
+								<ThemedText style={styles.btnPrimaryText}>✓ Chấp nhận chuyến</ThemedText>
+							</TouchableOpacity>
+							<ThemedText style={styles.hint}>
+								Vui lòng xác nhận chuyến đi này
+							</ThemedText>
+						</>
+					) : null}
+					{trip.status === 'assigned' ? (
+						<>
+							<TouchableOpacity onPress={startTracking} style={styles.btnPrimary}>
+								<ThemedText style={styles.btnPrimaryText}>🚀 Bắt đầu chuyến</ThemedText>
 							</TouchableOpacity>
 							<ThemedText style={styles.hint}>
 								Vị trí của bạn sẽ được gửi tự động mỗi 15 giây
@@ -434,6 +658,24 @@ export default function TripDetailScreen() {
 					) : null}
 				</View>
 			</ScrollView>
+			)}
+			
+			{/* Fuel Modals */}
+			<FuelStartModal
+				visible={showFuelStartModal}
+				onClose={() => setShowFuelStartModal(false)}
+				onSubmit={handleFuelStart}
+			/>
+			<RefuelModal
+				visible={showRefuelModal}
+				onClose={() => setShowRefuelModal(false)}
+				onSubmit={handleRefuel}
+			/>
+			<FuelEndModal
+				visible={showFuelEndModal}
+				onClose={() => setShowFuelEndModal(false)}
+				onSubmit={handleFuelEnd}
+			/>
 		</ThemedView>
 	);
 }
@@ -697,5 +939,180 @@ const styles = StyleSheet.create({
 		fontSize: 13,
 		color: '#1ED760',
 		fontWeight: '600',
+	},
+	// Tabs
+	tabs: {
+		flexDirection: 'row',
+		backgroundColor: '#1A1A1A',
+		borderBottomWidth: 1,
+		borderBottomColor: '#2D2D2D',
+	},
+	tab: {
+		flex: 1,
+		paddingVertical: 16,
+		alignItems: 'center',
+		borderBottomWidth: 2,
+		borderBottomColor: 'transparent',
+	},
+	tabActive: {
+		borderBottomColor: '#F2C94C',
+	},
+	tabText: {
+		fontSize: 14,
+		fontWeight: '600',
+		color: '#9CA3AF',
+	},
+	tabTextActive: {
+		color: '#F2C94C',
+	},
+	// Fuel Tab
+	fuelContent: {
+		flex: 1,
+	},
+	fuelContainer: {
+		padding: 20,
+		gap: 16,
+	},
+	fuelCard: {
+		backgroundColor: '#1A1A1A',
+		borderRadius: 16,
+		padding: 16,
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		gap: 16,
+	},
+	fuelCardTitle: {
+		fontSize: 15,
+		fontWeight: '700',
+		color: '#FFFFFF',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+	},
+	fuelStats: {
+		gap: 12,
+	},
+	fuelStatRow: {
+		flexDirection: 'row',
+		gap: 12,
+	},
+	fuelStatItem: {
+		flex: 1,
+		backgroundColor: '#10131A',
+		borderRadius: 12,
+		padding: 12,
+		alignItems: 'center',
+		gap: 4,
+	},
+	fuelStatLabel: {
+		fontSize: 11,
+		color: '#9CA3AF',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+		fontWeight: '600',
+	},
+	fuelStatValue: {
+		fontSize: 18,
+		color: '#FFFFFF',
+		fontWeight: '700',
+	},
+	anomalyBanner: {
+		backgroundColor: '#FEF3C7',
+		borderRadius: 12,
+		padding: 12,
+	},
+	anomalyText: {
+		fontSize: 13,
+		color: '#92400E',
+		fontWeight: '600',
+		textAlign: 'center',
+	},
+	timeline: {
+		gap: 0,
+	},
+	timelineItem: {
+		flexDirection: 'row',
+		position: 'relative',
+	},
+	timelineDot: {
+		width: 12,
+		height: 12,
+		borderRadius: 6,
+		backgroundColor: '#F2C94C',
+		marginTop: 4,
+		zIndex: 2,
+	},
+	timelineLine: {
+		position: 'absolute',
+		left: 5.5,
+		top: 16,
+		bottom: -16,
+		width: 1,
+		backgroundColor: '#2D2D2D',
+		zIndex: 1,
+	},
+	timelineContent: {
+		flex: 1,
+		marginLeft: 12,
+		paddingBottom: 16,
+		gap: 4,
+	},
+	timelineHeader: {
+		flexDirection: 'row',
+		justifyContent: 'space-between',
+		alignItems: 'center',
+	},
+	timelineType: {
+		fontSize: 14,
+		fontWeight: '700',
+		color: '#FFFFFF',
+	},
+	timelineTime: {
+		fontSize: 12,
+		color: '#9CA3AF',
+	},
+	timelineDetail: {
+		fontSize: 13,
+		color: '#D1D5DB',
+	},
+	timelineNotes: {
+		fontSize: 12,
+		color: '#9CA3AF',
+		fontStyle: 'italic',
+		marginTop: 4,
+	},
+	fuelActions: {
+		gap: 12,
+	},
+	btnRefuel: {
+		backgroundColor: '#F2C94C',
+		padding: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+	},
+	btnRefuelText: {
+		color: '#1A1A1A',
+		fontSize: 15,
+		fontWeight: '700',
+	},
+	emptyState: {
+		flex: 1,
+		alignItems: 'center',
+		justifyContent: 'center',
+		padding: 40,
+	},
+	emptyText: {
+		fontSize: 48,
+		marginBottom: 16,
+	},
+	emptyTitle: {
+		fontSize: 16,
+		fontWeight: '700',
+		color: '#FFFFFF',
+		marginBottom: 8,
+	},
+	emptyHint: {
+		fontSize: 14,
+		color: '#9CA3AF',
+		textAlign: 'center',
 	},
 });

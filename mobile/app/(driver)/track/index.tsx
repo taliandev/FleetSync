@@ -1,22 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView, StyleSheet, TouchableOpacity, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { api } from '@/lib/api';
 // eslint-disable-next-line import/no-unresolved
 import { LinearGradient } from 'expo-linear-gradient';
 import { pathDistanceKm } from '@/utils/geo';
+import { NavigationMap } from '@/components/NavigationMap';
+import { getNextMockLocation, playMockGPS, pauseMockGPS } from '@/utils/mock-gps';
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
 
 export default function TrackScreen() {
 	const [trip, setTrip] = useState<any | null>(null);
 	const [points, setPoints] = useState<TracePoint[]>([]);
+	const [currentLocation, setCurrentLocation] = useState<any | null>(null);
+	const [heading, setHeading] = useState<number>(0);
+	const [followUser, setFollowUser] = useState(true);
+	const [useMockGPS, setUseMockGPS] = useState(false);
+	const mapRef = useRef<any>(null);
 	const sendRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	const locationRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 	const region = useMemo(() => {
 		if (!trip) return undefined;
@@ -79,13 +86,36 @@ export default function TrackScreen() {
 	const distanceKm = useMemo(() => pathDistanceKm(points), [points]);
 
 	const load = async () => {
-		const list = await api.getMyTrips({ status: 'in_progress' });
-		const t = (list as any[])[0] ?? null;
-		setTrip(t);
-		if (t) {
-			const gps = await api.getTripLocations(t.id);
-			setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
-		} else {
+		try {
+			// Get both assigned and in_progress trips
+			const [assignedTrips, inProgressTrips] = await Promise.all([
+				api.getMyTrips({ status: 'assigned' }),
+				api.getMyTrips({ status: 'in_progress' })
+			]);
+			
+			console.log('Track screen - Assigned trips:', assignedTrips.length);
+			console.log('Track screen - In progress trips:', inProgressTrips.length);
+			
+			// Prioritize in_progress, then assigned
+			const allTrips = [...(inProgressTrips as any[]), ...(assignedTrips as any[])];
+			const tripBasic = allTrips[0] ?? null;
+			
+			if (tripBasic) {
+				// Get full trip details with warehouse info
+				const t = await api.getTrip(tripBasic.id);
+				console.log('Track screen - Selected trip:', t?.id, t?.status);
+				
+				setTrip(t);
+				const gps = await api.getTripLocations(t.id);
+				console.log('Track screen - GPS points:', gps.length);
+				setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+			} else {
+				setTrip(null);
+				setPoints([]);
+			}
+		} catch (error) {
+			console.error('Track screen - Load error:', error);
+			setTrip(null);
 			setPoints([]);
 		}
 	};
@@ -95,19 +125,136 @@ export default function TrackScreen() {
 		return () => {
 			if (sendRef.current) clearInterval(sendRef.current as any);
 			if (pollRef.current) clearInterval(pollRef.current as any);
+			if (locationRef.current) clearInterval(locationRef.current as any);
 		};
 	}, []);
+	
+	// Reload when screen comes into focus
+	useFocusEffect(
+		React.useCallback(() => {
+			load();
+			return () => {};
+		}, [])
+	);
+	
+	// Start location tracking only for active trips
+	useEffect(() => {
+		if (trip && (trip.status === 'assigned' || trip.status === 'in_progress')) {
+			startLocationTracking();
+		}
+		return () => {
+			if (locationRef.current) clearInterval(locationRef.current as any);
+		};
+	}, [trip]);
+	
+	const startLocationTracking = async () => {
+		try {
+			if (useMockGPS) {
+				// Use mock GPS for demo
+				playMockGPS();
+				
+				// Get initial mock location
+				const mockLoc = getNextMockLocation();
+				setCurrentLocation({
+					coords: {
+						latitude: mockLoc.latitude,
+						longitude: mockLoc.longitude,
+						speed: mockLoc.speed,
+						heading: mockLoc.heading,
+						accuracy: 10,
+					}
+				});
+				
+				// Update mock location every 1 second
+				locationRef.current = setInterval(() => {
+					const loc = getNextMockLocation();
+					const mockLocation = {
+						coords: {
+							latitude: loc.latitude,
+							longitude: loc.longitude,
+							speed: loc.speed,
+							heading: loc.heading,
+							accuracy: 10,
+						}
+					};
+					setCurrentLocation(mockLocation);
+					setHeading(loc.heading);
+					
+					// Auto-center map if followUser is enabled
+					if (followUser && mapRef.current) {
+						mapRef.current.animateToRegion({
+							latitude: loc.latitude,
+							longitude: loc.longitude,
+							latitudeDelta: 0.02,
+							longitudeDelta: 0.02,
+						}, 500);
+					}
+				}, 1000);
+			} else {
+				// Use real GPS
+				const { status } = await Location.requestForegroundPermissionsAsync();
+				if (status !== 'granted') return;
+				
+				// Get initial location
+				const location = await Location.getCurrentPositionAsync({
+					accuracy: Location.Accuracy.Balanced,
+				});
+				setCurrentLocation(location);
+				
+				// Update location every 5 seconds
+				locationRef.current = setInterval(async () => {
+					try {
+						const loc = await Location.getCurrentPositionAsync({
+							accuracy: Location.Accuracy.Balanced,
+						});
+						setCurrentLocation(loc);
+						
+						// Auto-center map if followUser is enabled
+						if (followUser && mapRef.current) {
+							mapRef.current.animateToRegion({
+								latitude: loc.coords.latitude,
+								longitude: loc.coords.longitude,
+								latitudeDelta: 0.02,
+								longitudeDelta: 0.02,
+							}, 500);
+						}
+					} catch (err) {
+						console.error('Location update error:', err);
+					}
+				}, 5000);
+			}
+		} catch (err) {
+			console.error('Location tracking error:', err);
+		}
+	};
 
 	useEffect(() => {
 		if (!trip) return;
 		sendRef.current = setInterval(async () => {
 			try {
-				const enabled = await Location.hasServicesEnabledAsync();
-				if (!enabled) return;
-				const pos = await Location.getCurrentPositionAsync({
-					accuracy: Location.Accuracy.Balanced,
-					mayShowUserSettingsDialog: true,
-				});
+				let pos;
+				if (useMockGPS) {
+					// Use mock GPS data
+					const mockLoc = getNextMockLocation();
+					pos = {
+						coords: {
+							latitude: mockLoc.latitude,
+							longitude: mockLoc.longitude,
+							speed: mockLoc.speed,
+							heading: mockLoc.heading,
+							accuracy: 10,
+						}
+					};
+				} else {
+					// Use real GPS
+					const enabled = await Location.hasServicesEnabledAsync();
+					if (!enabled) return;
+					pos = await Location.getCurrentPositionAsync({
+						accuracy: Location.Accuracy.Balanced,
+						mayShowUserSettingsDialog: true,
+					});
+				}
+				
 				await api.postGpsLocation({
 					trip_id: trip.id,
 					latitude: pos.coords.latitude,
@@ -126,15 +273,26 @@ export default function TrackScreen() {
 			if (sendRef.current) clearInterval(sendRef.current as any);
 			if (pollRef.current) clearInterval(pollRef.current as any);
 		};
-	}, [trip]);
+	}, [trip, useMockGPS]);
 
 	if (!trip) {
 		return (
 			<ThemedView style={styles.emptyState}>
-				<ThemedText style={{ color: '#FFFFFF' }}>Chưa có chuyến đang chạy</ThemedText>
+				<ThemedText style={{ fontSize: 16, color: '#9CA3AF', marginBottom: 12 }}>
+					Chưa có chuyến đang chạy
+				</ThemedText>
+				<TouchableOpacity 
+					style={styles.emptyBtn}
+					onPress={() => router.push('/(driver)/trips' as any)}
+				>
+					<ThemedText style={styles.emptyBtnText}>Xem tất cả chuyến đi</ThemedText>
+				</TouchableOpacity>
 			</ThemedView>
 		);
 	}
+	
+	const isActiveTrip = trip.status === 'assigned' || trip.status === 'in_progress';
+	const isCompletedTrip = trip.status === 'completed';
 
 	return (
 		<ThemedView style={styles.screen}>
@@ -149,50 +307,67 @@ export default function TrackScreen() {
 					<ThemedText style={styles.headerCode}>{trip.code ?? trip.id}</ThemedText>
 				</View>
 				<View style={{ flex: 1 }}>
-					{region ? (
-						<MapView style={{ flex: 1 }} initialRegion={region} region={region}>
-							{/* Origin Warehouse */}
-							{trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude && (
-								<Marker
-									coordinate={{
-										latitude: trip.origin_warehouse.latitude,
-										longitude: trip.origin_warehouse.longitude,
-									}}
-									title="Kho đi"
-									description={trip.origin_warehouse.name}
-									pinColor="#F2C94C"
-								/>
-							)}
-							
-							{/* Destination Warehouse */}
-							{trip.destination_warehouse?.latitude && trip.destination_warehouse?.longitude && (
-								<Marker
-									coordinate={{
-										latitude: trip.destination_warehouse.latitude,
-										longitude: trip.destination_warehouse.longitude,
-									}}
-									title="Kho đến"
-									description={trip.destination_warehouse.name}
-									pinColor="#1ED760"
-								/>
-							)}
-							
-							{/* GPS Path & Current Location */}
-							{polylinePoints.length ? (
-								<>
-									<Polyline coordinates={polylinePoints} strokeColor="#F2C94C" strokeWidth={5} />
-									<Marker 
-										coordinate={polylinePoints[polylinePoints.length - 1]} 
-										title="Vị trí hiện tại"
-										pinColor="#FF5555"
-									/>
-								</>
-							) : null}
-						</MapView>
+					{trip ? (
+						<NavigationMap
+							currentLocation={currentLocation ? {
+								latitude: currentLocation.coords.latitude,
+								longitude: currentLocation.coords.longitude,
+							} : null}
+							originWarehouse={trip.origin_warehouse}
+							destinationWarehouse={trip.destination_warehouse}
+							gpsPoints={polylinePoints}
+							followUser={followUser && isActiveTrip}
+							heading={currentLocation?.coords?.heading || heading}
+						/>
 					) : (
 						<ThemedView style={styles.emptyState}>
 							<ThemedText style={{ color: '#FFFFFF' }}>Đang tải bản đồ…</ThemedText>
 						</ThemedView>
+					)}
+					
+					{/* Mock GPS Toggle - Only for active trips */}
+					{isActiveTrip && (
+						<TouchableOpacity 
+							style={[styles.mockGPSBtn, useMockGPS && styles.mockGPSBtnActive]}
+							onPress={() => {
+								const newValue = !useMockGPS;
+								setUseMockGPS(newValue);
+								if (newValue) {
+									playMockGPS();
+								} else {
+									pauseMockGPS();
+								}
+								// Restart location tracking with new mode
+								if (locationRef.current) {
+									clearInterval(locationRef.current as any);
+								}
+								startLocationTracking();
+							}}
+						>
+							<ThemedText style={styles.mockGPSBtnText}>
+								{useMockGPS ? '🎮' : '🛰️'}
+							</ThemedText>
+						</TouchableOpacity>
+					)}
+					
+					{/* Follow User Button - Only for active trips */}
+					{isActiveTrip && (
+						<TouchableOpacity 
+							style={[styles.followBtn, followUser && styles.followBtnActive]}
+							onPress={() => {
+								setFollowUser(!followUser);
+								if (!followUser && currentLocation && mapRef.current) {
+									mapRef.current.animateToRegion({
+										latitude: currentLocation.coords.latitude,
+										longitude: currentLocation.coords.longitude,
+										latitudeDelta: 0.02,
+										longitudeDelta: 0.02,
+									}, 500);
+								}
+							}}
+						>
+							<ThemedText style={styles.followBtnText}>📍</ThemedText>
+						</TouchableOpacity>
 					)}
 
 					<LinearGradient
@@ -203,28 +378,50 @@ export default function TrackScreen() {
 						<View style={styles.overlayRow}>
 							<View>
 								<ThemedText type="defaultSemiBold" style={styles.overlayTitle}>
-									Tuyến đường hiện tại
+									{isCompletedTrip ? 'Chuyến đã hoàn thành' : 'Tuyến đường hiện tại'}
 								</ThemedText>
 								<ThemedText style={styles.overlaySubtitle}>
-									Cập nhật {lastUpdate ? `${lastUpdate.toLocaleTimeString()}` : '—'} · {points.length} điểm
+									{isCompletedTrip 
+										? `Hoàn thành ${trip.actual_end_time ? new Date(trip.actual_end_time).toLocaleString('vi-VN') : ''}`
+										: `Cập nhật ${lastUpdate ? lastUpdate.toLocaleTimeString() : '—'} · ${points.length} điểm`
+									}
 								</ThemedText>
 							</View>
-							<View style={styles.badge}>
-								<ThemedText style={styles.badgeText}>LIVE</ThemedText>
-							</View>
+							{isActiveTrip && (
+								<View style={styles.badge}>
+									<ThemedText style={styles.badgeText}>LIVE</ThemedText>
+								</View>
+							)}
+							{isCompletedTrip && (
+								<View style={[styles.badge, { backgroundColor: '#10B981' }]}>
+									<ThemedText style={styles.badgeText}>✓</ThemedText>
+								</View>
+							)}
 						</View>
 						<View style={styles.metricRow}>
 							<View style={styles.metricBlock}>
-								<ThemedText style={styles.metricLabel}>Đã đi</ThemedText>
+								<ThemedText style={styles.metricLabel}>
+									{isCompletedTrip ? 'Tổng quãng đường' : 'Đã đi'}
+								</ThemedText>
 								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-									{distanceKm.toFixed(1)} km
+									{isCompletedTrip && trip.actual_distance 
+										? `${trip.actual_distance.toFixed(1)} km`
+										: `${distanceKm.toFixed(1)} km`
+									}
 								</ThemedText>
 							</View>
 							<View style={styles.metricDivider} />
 							<View style={styles.metricBlock}>
-								<ThemedText style={styles.metricLabel}>Cập nhật</ThemedText>
+								<ThemedText style={styles.metricLabel}>
+									{isCompletedTrip ? 'Thời gian' : 'Tốc độ'}
+								</ThemedText>
 								<ThemedText type="defaultSemiBold" style={styles.metricValue}>
-									{lastUpdate ? lastUpdate.toLocaleTimeString() : '—'}
+									{isCompletedTrip && trip.actual_duration
+										? `${Math.round(trip.actual_duration / 60)} giờ`
+										: currentLocation?.coords.speed 
+											? `${Math.round(currentLocation.coords.speed * 3.6)} km/h`
+											: '—'
+									}
 								</ThemedText>
 							</View>
 							<View style={styles.metricDivider} />
@@ -244,12 +441,21 @@ export default function TrackScreen() {
 							>
 								<ThemedText style={styles.actionBtnText}>📋 Chi tiết</ThemedText>
 							</TouchableOpacity>
-							<TouchableOpacity 
-								onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
-								style={[styles.actionBtn, styles.actionBtnDanger]}
-							>
-								<ThemedText style={styles.actionBtnTextDanger}>⚠️ Báo sự cố</ThemedText>
-							</TouchableOpacity>
+							{isActiveTrip ? (
+								<TouchableOpacity 
+									onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
+									style={[styles.actionBtn, styles.actionBtnDanger]}
+								>
+									<ThemedText style={styles.actionBtnTextDanger}>⚠️ Báo sự cố</ThemedText>
+								</TouchableOpacity>
+							) : (
+								<TouchableOpacity 
+									onPress={() => router.push('/(driver)/trips' as any)}
+									style={[styles.actionBtn, { backgroundColor: '#10B981' }]}
+								>
+									<ThemedText style={styles.actionBtnText}>📦 Xem chuyến khác</ThemedText>
+								</TouchableOpacity>
+							)}
 						</View>
 					</View>
 				</View>
@@ -357,6 +563,19 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'center',
 		backgroundColor: '#050505',
+		padding: 40,
+	},
+	emptyBtn: {
+		backgroundColor: '#F2C94C',
+		paddingHorizontal: 24,
+		paddingVertical: 12,
+		borderRadius: 20,
+		marginTop: 16,
+	},
+	emptyBtnText: {
+		fontSize: 14,
+		fontWeight: '700',
+		color: '#1A1A1A',
 	},
 	actionRow: {
 		flexDirection: 'row',
@@ -387,6 +606,56 @@ const styles = StyleSheet.create({
 		fontSize: 13,
 		fontWeight: '700',
 		letterSpacing: 0.5,
+	},
+	followBtn: {
+		position: 'absolute',
+		top: 20,
+		right: 20,
+		width: 48,
+		height: 48,
+		backgroundColor: 'rgba(16,19,26,0.92)',
+		borderRadius: 24,
+		alignItems: 'center',
+		justifyContent: 'center',
+		borderWidth: 1,
+		borderColor: 'rgba(255,255,255,0.1)',
+		shadowColor: '#000',
+		shadowOffset: { width: 0, height: 2 },
+		shadowOpacity: 0.3,
+		shadowRadius: 4,
+		elevation: 5,
+	},
+	followBtnActive: {
+		backgroundColor: '#F2C94C',
+		borderColor: '#F2C94C',
+	},
+	followBtnText: {
+		fontSize: 24,
+	},
+	mockGPSBtn: {
+		position: 'absolute',
+		top: 20,
+		right: 80,
+		width: 48,
+		height: 48,
+		backgroundColor: 'rgba(16,19,26,0.92)',
+		borderRadius: 24,
+		alignItems: 'center',
+		justifyContent: 'center',
+		borderWidth: 1,
+		borderColor: 'rgba(255,255,255,0.1)',
+		shadowColor: '#000',
+		shadowOffset: { width: 0, height: 2 },
+		shadowOpacity: 0.3,
+		shadowRadius: 4,
+		elevation: 5,
+	},
+	mockGPSBtnActive: {
+		backgroundColor: '#8B5CF6',
+		borderColor: '#8B5CF6',
+	},
+	mockGPSBtnText: {
+		fontSize: 24,
 	},
 });
 

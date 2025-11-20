@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPS Simulator - SLog</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: white; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .header { margin-bottom: 20px; }
+        .header h1 { font-size: 24px; margin-bottom: 8px; }
+        .header p { color: #94a3b8; font-size: 14px; }
+        .grid { display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
+        .panel { background: #1e293b; border-radius: 12px; padding: 20px; border: 1px solid #334155; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
+        .form-group input, .form-group select { width: 100%; padding: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 8px; color: white; font-size: 14px; }
+        .form-group input:focus, .form-group select:focus { outline: none; border-color: #3b82f6; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-success { background: #10b981; color: white; }
+        .btn-success:hover { background: #059669; }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover { background: #dc2626; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        #map { height: 600px; border-radius: 12px; overflow: hidden; }
+        .status { padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+        .status.success { background: #10b98120; border: 1px solid #10b981; color: #10b981; }
+        .status.error { background: #ef444420; border: 1px solid #ef4444; color: #ef4444; }
+        .status.info { background: #3b82f620; border: 1px solid #3b82f6; color: #3b82f6; }
+        .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 16px; }
+        .stat { background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid #334155; }
+        .stat-label { font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+        .stat-value { font-size: 20px; font-weight: 700; }
+        .route-list { max-height: 200px; overflow-y: auto; margin-top: 12px; }
+        .route-item { padding: 8px; background: #0f172a; border-radius: 6px; margin-bottom: 8px; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1> GPS Simulator - SLog Tracking System</h1>
+            <p>Mô phỏng thiết bị GPS tracker để demo hệ thống tracking</p>
+        </div>
+
+        <div class="grid">
+            <!-- Control Panel -->
+            <div class="panel">
+                <h3 style="margin-bottom: 16px;">⚙️ Cấu hình</h3>
+                
+                <div id="status-message"></div>
+
+                <div class="form-group">
+                    <label>API URL</label>
+                    <input type="text" id="apiUrl" value="http://localhost:8080" placeholder="http://localhost:8080">
+                </div>
+
+                <div class="form-group">
+                    <label>Token (Driver)</label>
+                    <input type="text" id="token" placeholder="Paste driver token here">
+                    <small style="color: #94a3b8; font-size: 12px;">Login vào mobile app, copy token từ localStorage</small>
+                </div>
+
+                <div class="form-group">
+                    <label>Trip ID</label>
+                    <input type="text" id="tripId" placeholder="Trip ID đang in_progress">
+                </div>
+
+                <button class="btn btn-primary" onclick="loadTrips()">🔄 Load Active Trips</button>
+
+                <div class="form-group" style="margin-top: 16px;">
+                    <label>Chọn Route Demo</label>
+                    <select id="routeSelect" onchange="selectRoute()">
+                        <option value="">-- Chọn tuyến đường --</option>
+                        <option value="hcm-hanoi">TP.HCM → Hà Nội</option>
+                        <option value="hcm-danang">TP.HCM → Đà Nẵng</option>
+                        <option value="hanoi-haiphong">Hà Nội → Hải Phòng</option>
+                        <option value="custom">Tùy chỉnh (click trên bản đồ)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Tốc độ (km/h)</label>
+                    <input type="number" id="speed" value="60" min="0" max="120">
+                </div>
+
+                <div class="form-group">
+                    <label>Interval (giây)</label>
+                    <input type="number" id="interval" value="10" min="1" max="60">
+                    <small style="color: #94a3b8; font-size: 12px;">Khuyến nghị: 10-30 giây cho demo thực tế</small>
+                </div>
+                
+                <div class="form-group">
+                    <label>Số điểm trung gian</label>
+                    <input type="number" id="interpolate" value="5" min="1" max="20">
+                    <small style="color: #94a3b8; font-size: 12px;">Thêm điểm giữa các waypoint để di chuyển mượt hơn</small>
+                </div>
+
+                <button class="btn btn-success" id="startBtn" onclick="startSimulation()">▶️ Bắt đầu</button>
+                <button class="btn btn-danger" id="stopBtn" onclick="stopSimulation()" style="margin-top: 8px; display: none;">⏹️ Dừng lại</button>
+
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-label">Điểm đã gửi</div>
+                        <div class="stat-value" id="pointsSent">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">Khoảng cách</div>
+                        <div class="stat-value" id="distance">0 km</div>
+                    </div>
+                </div>
+
+                <div id="currentLocation" style="margin-top: 16px; padding: 12px; background: #0f172a; border-radius: 8px; border: 1px solid #334155; display: none;">
+                    <div style="font-size: 12px; color: #94a3b8; margin-bottom: 4px;">📍 Vị trí hiện tại</div>
+                    <div id="locationAddress" style="font-size: 14px; color: white; line-height: 1.5;"></div>
+                    <div id="locationCoords" style="font-size: 11px; color: #64748b; margin-top: 4px;"></div>
+                </div>
+
+                <div id="routePoints" class="route-list"></div>
+            </div>
+
+            <!-- Map -->
+            <div class="panel">
+                <h3 style="margin-bottom: 16px;">🗺️ Bản đồ</h3>
+                <div id="map"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let map, marker, polyline;
+        let simulation = null;
+        let currentIndex = 0;
+        let routePoints = [];
+        let pointsSent = 0;
+        let totalDistance = 0;
+
+        // Predefined routes
+        const routes = {
+            'hcm-hanoi': [
+                [10.8231, 106.6297], // TP.HCM
+                [11.9404, 108.4583], // Đà Lạt
+                [12.2388, 109.1967], // Nha Trang
+                [14.0583, 108.2772], // Quảng Ngãi
+                [16.0544, 108.2022], // Đà Nẵng
+                [16.4637, 107.5909], // Huế
+                [18.3559, 105.8738], // Vinh
+                [20.4651, 106.1503], // Nam Định
+                [21.0285, 105.8542]  // Hà Nội
+            ],
+            'hcm-danang': [
+                [10.8231, 106.6297], // TP.HCM
+                [12.2388, 109.1967], // Nha Trang
+                [13.7563, 109.2177], // Quy Nhơn
+                [15.8801, 108.3380], // Tam Kỳ
+                [16.0544, 108.2022]  // Đà Nẵng
+            ],
+            'hanoi-haiphong': [
+                [21.0285, 105.8542], // Hà Nội
+                [20.9652, 106.0169], // Bắc Ninh
+                [20.9519, 106.1989], // Hải Dương
+                [20.8449, 106.6881]  // Hải Phòng
+            ]
+        };
+
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([16.0544, 108.2022], 6);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            // Click to add custom points
+            map.on('click', function(e) {
+                if (document.getElementById('routeSelect').value === 'custom') {
+                    routePoints.push([e.latlng.lat, e.latlng.lng]);
+                    updateRoute();
+                    showStatus(`Đã thêm điểm: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`, 'info');
+                }
+            });
+        }
+
+        function selectRoute() {
+            const routeKey = document.getElementById('routeSelect').value;
+            if (routeKey && routeKey !== 'custom') {
+                const basePoints = routes[routeKey];
+                const interpolateCount = parseInt(document.getElementById('interpolate').value) || 5;
+                routePoints = interpolateRoute(basePoints, interpolateCount);
+                currentIndex = 0;
+                updateRoute();
+                showStatus(`Đã chọn tuyến: ${routeKey} (${routePoints.length} điểm)`, 'success');
+            } else if (routeKey === 'custom') {
+                routePoints = [];
+                currentIndex = 0;
+                updateRoute();
+                showStatus('Click trên bản đồ để thêm điểm', 'info');
+            }
+        }
+
+        function interpolateRoute(points, count) {
+            if (points.length < 2) return points;
+            
+            const result = [points[0]];
+            
+            for (let i = 0; i < points.length - 1; i++) {
+                const start = points[i];
+                const end = points[i + 1];
+                
+                // Add interpolated points between start and end
+                for (let j = 1; j <= count; j++) {
+                    const ratio = j / (count + 1);
+                    const lat = start[0] + (end[0] - start[0]) * ratio;
+                    const lng = start[1] + (end[1] - start[1]) * ratio;
+                    result.push([lat, lng]);
+                }
+                
+                result.push(end);
+            }
+            
+            return result;
+        }
+
+        function updateRoute() {
+            // Clear existing
+            if (polyline) map.removeLayer(polyline);
+            if (marker) map.removeLayer(marker);
+
+            if (routePoints.length > 0) {
+                // Draw route
+                polyline = L.polyline(routePoints, {color: 'blue', weight: 3}).addTo(map);
+                map.fitBounds(polyline.getBounds());
+
+                // Add start marker
+                marker = L.marker(routePoints[0]).addTo(map);
+
+                // Update route list
+                const list = document.getElementById('routePoints');
+                list.innerHTML = routePoints.map((p, i) => 
+                    `<div class="route-item">Điểm ${i + 1}: ${p[0].toFixed(4)}, ${p[1].toFixed(4)}</div>`
+                ).join('');
+            }
+        }
+
+        async function loadTrips() {
+            const apiUrl = document.getElementById('apiUrl').value;
+            const token = document.getElementById('token').value;
+
+            if (!token) {
+                showStatus('Vui lòng nhập token', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${apiUrl}/api/trips?status=in_progress`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const trips = await response.json();
+                
+                if (trips.length > 0) {
+                    document.getElementById('tripId').value = trips[0].id;
+                    showStatus(`Tìm thấy ${trips.length} chuyến đang thực hiện`, 'success');
+                } else {
+                    showStatus('Không có chuyến nào đang thực hiện', 'error');
+                }
+            } catch (error) {
+                showStatus('Lỗi kết nối API: ' + error.message, 'error');
+            }
+        }
+
+        function startSimulation() {
+            const tripId = document.getElementById('tripId').value;
+            const token = document.getElementById('token').value;
+            const speed = parseInt(document.getElementById('speed').value);
+            const interval = parseInt(document.getElementById('interval').value) * 1000;
+
+            if (!tripId || !token) {
+                showStatus('Vui lòng nhập đầy đủ thông tin', 'error');
+                return;
+            }
+
+            if (routePoints.length < 2) {
+                showStatus('Vui lòng chọn tuyến đường', 'error');
+                return;
+            }
+
+            currentIndex = 0;
+            pointsSent = 0;
+            totalDistance = 0;
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('stopBtn').style.display = 'block';
+
+            simulation = setInterval(() => {
+                sendGPSData(tripId, token, speed);
+            }, interval);
+
+            showStatus('Đang mô phỏng GPS...', 'success');
+        }
+
+        function stopSimulation() {
+            if (simulation) {
+                clearInterval(simulation);
+                simulation = null;
+            }
+            document.getElementById('startBtn').style.display = 'block';
+            document.getElementById('stopBtn').style.display = 'none';
+            showStatus('Đã dừng mô phỏng', 'info');
+        }
+
+        async function sendGPSData(tripId, token, speed) {
+            if (currentIndex >= routePoints.length) {
+                stopSimulation();
+                showStatus('Đã hoàn thành tuyến đường!', 'success');
+                document.getElementById('currentLocation').style.display = 'none';
+                return;
+            }
+
+            const point = routePoints[currentIndex];
+            const apiUrl = document.getElementById('apiUrl').value;
+
+            const data = {
+                trip_id: tripId,
+                latitude: point[0],
+                longitude: point[1],
+                speed: speed + (Math.random() * 10 - 5), // Random variation
+                heading: currentIndex < routePoints.length - 1 ? 
+                    calculateBearing(point, routePoints[currentIndex + 1]) : 0,
+                accuracy: 5 + Math.random() * 10,
+                recorded_at: new Date().toISOString()
+            };
+
+            try {
+                const response = await fetch(`${apiUrl}/api/trips/${tripId}/locations`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                if (response.ok) {
+                    pointsSent++;
+                    document.getElementById('pointsSent').textContent = pointsSent;
+                    
+                    // Update marker
+                    if (marker) marker.setLatLng(point);
+                    
+                    // Calculate distance
+                    if (currentIndex > 0) {
+                        const dist = calculateDistance(routePoints[currentIndex - 1], point);
+                        totalDistance += dist;
+                        document.getElementById('distance').textContent = totalDistance.toFixed(1) + ' km';
+                    }
+                    
+                    // Get address (reverse geocoding)
+                    await updateCurrentLocation(point[0], point[1]);
+                    
+                    currentIndex++;
+                } else {
+                    showStatus('Lỗi gửi GPS: ' + response.statusText, 'error');
+                }
+            } catch (error) {
+                showStatus('Lỗi: ' + error.message, 'error');
+            }
+        }
+
+        async function updateCurrentLocation(lat, lng) {
+            try {
+                const response = await fetch(
+                    `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=vi`
+                );
+                const data = await response.json();
+                
+                const locationDiv = document.getElementById('currentLocation');
+                const addressDiv = document.getElementById('locationAddress');
+                const coordsDiv = document.getElementById('locationCoords');
+                
+                locationDiv.style.display = 'block';
+                addressDiv.textContent = data.display_name || 'Không xác định được địa chỉ';
+                coordsDiv.textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            } catch (error) {
+                console.error('Reverse geocoding error:', error);
+            }
+        }
+
+        function calculateBearing(start, end) {
+            const lat1 = start[0] * Math.PI / 180;
+            const lat2 = end[0] * Math.PI / 180;
+            const dLon = (end[1] - start[1]) * Math.PI / 180;
+            
+            const y = Math.sin(dLon) * Math.cos(lat2);
+            const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+            const bearing = Math.atan2(y, x) * 180 / Math.PI;
+            
+            return (bearing + 360) % 360;
+        }
+
+        function calculateDistance(start, end) {
+            const R = 6371; // Earth radius in km
+            const dLat = (end[0] - start[0]) * Math.PI / 180;
+            const dLon = (end[1] - start[1]) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(start[0] * Math.PI / 180) * Math.cos(end[0] * Math.PI / 180) *
+                Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('status-message');
+            statusDiv.className = `status ${type}`;
+            statusDiv.textContent = message;
+            statusDiv.style.display = 'block';
+        }
+
+        // Initialize
+        initMap();
+    </script>
+</body>
+</html>

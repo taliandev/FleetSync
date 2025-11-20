@@ -6,6 +6,9 @@ import {
 	View,
 	TouchableOpacity,
 	RefreshControl,
+	Modal,
+	TextInput,
+	Alert,
 } from 'react-native';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
@@ -14,6 +17,9 @@ import { api } from '@/lib/api';
 import { pathDistanceKm } from '@/utils/geo';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '@/store/auth';
+import { Picker } from '@react-native-picker/picker';
+import SOSButton from '@/components/SOSButton';
+import useSOS from '@/store/sos';
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
 
@@ -23,6 +29,10 @@ export default function DriverHome() {
 	const [points, setPoints] = useState<TracePoint[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
+	const [showRejectModal, setShowRejectModal] = useState(false);
+	const [rejectCategory, setRejectCategory] = useState('');
+	const [rejectReason, setRejectReason] = useState('');
+	const [submitting, setSubmitting] = useState(false);
 	const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 
@@ -36,8 +46,17 @@ export default function DriverHome() {
 
 	async function loadCurrentTrip() {
 		try {
-			const list = await api.getMyTrips({ status: 'in_progress' });
-			const t = (list as any[])[0] ?? null;
+			// Get pending_acceptance, assigned and in_progress trips
+			const [pendingTrips, assignedTrips, inProgressTrips] = await Promise.all([
+				api.getMyTrips({ status: 'pending_acceptance' }),
+				api.getMyTrips({ status: 'assigned' }),
+				api.getMyTrips({ status: 'in_progress' })
+			]);
+			
+			// Prioritize: in_progress > assigned > pending_acceptance
+			const allTrips = [...(inProgressTrips as any[]), ...(assignedTrips as any[]), ...(pendingTrips as any[])];
+			const t = allTrips[0] ?? null;
+			
 			if (!t) {
 				setTrip(null);
 				setPoints([]);
@@ -55,11 +74,20 @@ export default function DriverHome() {
 		}
 	}
 
+	const { startLocationTracking, stopLocationTracking, startAccelerometerMonitoring, stopAccelerometerMonitoring } = useSOS();
+
 	useEffect(() => {
 		setLoading(true);
 		loadCurrentTrip();
+		
+		// Start SOS tracking
+		startLocationTracking();
+		startAccelerometerMonitoring();
+		
 		return () => {
 			if (timerRef.current) clearInterval(timerRef.current as any);
+			stopLocationTracking();
+			stopAccelerometerMonitoring();
 		};
 	}, []);
 
@@ -84,6 +112,69 @@ export default function DriverHome() {
 	const onRefresh = () => {
 		setRefreshing(true);
 		loadCurrentTrip();
+	};
+
+	const handleAcceptTrip = async () => {
+		if (!trip) return;
+		
+		Alert.alert(
+			'Xác nhận chấp nhận',
+			'Bạn có chắc muốn chấp nhận chuyến đi này?',
+			[
+				{ text: 'Hủy', style: 'cancel' },
+				{
+					text: 'Chấp nhận',
+					onPress: async () => {
+						setSubmitting(true);
+						try {
+							await api.acceptTrip(trip.id);
+							Alert.alert('Thành công', 'Đã chấp nhận chuyến đi');
+							loadCurrentTrip();
+						} catch (error) {
+							Alert.alert('Lỗi', 'Không thể chấp nhận chuyến đi');
+						} finally {
+							setSubmitting(false);
+						}
+					}
+				}
+			]
+		);
+	};
+
+	const handleRequestRejection = async () => {
+		if (!trip) return;
+		
+		if (!rejectCategory) {
+			Alert.alert('Lỗi', 'Vui lòng chọn danh mục từ chối');
+			return;
+		}
+		
+		if (rejectReason.trim().length < 10) {
+			Alert.alert('Lỗi', 'Lý do từ chối phải có ít nhất 10 ký tự');
+			return;
+		}
+
+		setSubmitting(true);
+		try {
+			await api.requestRejection(trip.id, rejectCategory, rejectReason.trim());
+			Alert.alert('Thành công', 'Đã gửi yêu cầu từ chối. Chờ manager phê duyệt.');
+			setShowRejectModal(false);
+			setRejectCategory('');
+			setRejectReason('');
+			loadCurrentTrip();
+		} catch (error) {
+			Alert.alert('Lỗi', 'Không thể gửi yêu cầu từ chối');
+		} finally {
+			setSubmitting(false);
+		}
+	};
+
+	const categoryLabels: Record<string, string> = {
+		vehicle_issue: 'Xe hỏng',
+		personal_issue: 'Ốm/sự cố cá nhân',
+		overtime_violation: 'Quá tải, vi phạm luật thời gian lái xe',
+		restricted_area: 'Chưa được cấp phép vào địa bàn đặc biệt',
+		other: 'Lý do khác',
 	};
 
 	if (loading) {
@@ -121,6 +212,9 @@ export default function DriverHome() {
 						</TouchableOpacity>
 					</View>
 				</ScrollView>
+
+				{/* SOS Button */}
+				<SOSButton />
 			</ThemedView>
 		);
 	}
@@ -135,9 +229,24 @@ export default function DriverHome() {
 				{/* Header */}
 				<View style={styles.header}>
 					<ThemedText style={styles.greeting}>Xin chào, {user?.full_name || 'Driver'}</ThemedText>
-					<View style={styles.statusBadge}>
-						<View style={styles.statusDot} />
-						<ThemedText style={styles.statusText}>Đang vận chuyển</ThemedText>
+					<View style={[
+						styles.statusBadge, 
+						trip.status === 'pending_acceptance' && { backgroundColor: 'rgba(251, 191, 36, 0.1)' },
+						trip.status === 'assigned' && { backgroundColor: 'rgba(34, 197, 94, 0.1)' }
+					]}>
+						<View style={[
+							styles.statusDot, 
+							trip.status === 'pending_acceptance' && { backgroundColor: '#FBB024' },
+							trip.status === 'assigned' && { backgroundColor: '#22C55E' }
+						]} />
+						<ThemedText style={[
+							styles.statusText, 
+							trip.status === 'pending_acceptance' && { color: '#FBB024' },
+							trip.status === 'assigned' && { color: '#22C55E' }
+						]}>
+							{trip.status === 'pending_acceptance' ? 'Chờ xác nhận' : 
+							 trip.status === 'assigned' ? 'Đã nhận chuyến' : 'Đang vận chuyển'}
+						</ThemedText>
 					</View>
 				</View>
 
@@ -204,43 +313,69 @@ export default function DriverHome() {
 					</View>
 					<View style={styles.statCard}>
 						<ThemedText style={styles.statLabel}>Trạng thái</ThemedText>
-						<ThemedText style={[styles.statValue, { fontSize: 16 }]}>Đang chạy</ThemedText>
+						<ThemedText style={[styles.statValue, { fontSize: 16 }]}>
+							{trip.status === 'assigned' ? 'Chờ bắt đầu' : 'Đang chạy'}
+						</ThemedText>
 					</View>
 				</View>
 
 				{/* Quick Actions */}
 				<View style={styles.quickActions}>
-					<ThemedText style={styles.sectionTitle}>Thao tác nhanh</ThemedText>
-					<View style={styles.actionGrid}>
-						<TouchableOpacity 
-							style={styles.actionCard}
-							onPress={() => router.push('/(driver)/track')}
-						>
-							<ThemedText style={styles.actionIcon}>🗺️</ThemedText>
-							<ThemedText style={styles.actionText}>Xem bản đồ</ThemedText>
-						</TouchableOpacity>
-						<TouchableOpacity 
-							style={styles.actionCard}
-							onPress={() => router.push(`/(driver)/trips/${trip.id}`)}
-						>
-							<ThemedText style={styles.actionIcon}>📋</ThemedText>
-							<ThemedText style={styles.actionText}>Chi tiết</ThemedText>
-						</TouchableOpacity>
-						<TouchableOpacity 
-							style={styles.actionCard}
-							onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
-						>
-							<ThemedText style={styles.actionIcon}>⚠️</ThemedText>
-							<ThemedText style={styles.actionText}>Báo sự cố</ThemedText>
-						</TouchableOpacity>
-						<TouchableOpacity 
-							style={styles.actionCard}
-							onPress={() => router.push('/(driver)/trips' as any)}
-						>
-							<ThemedText style={styles.actionIcon}>📦</ThemedText>
-							<ThemedText style={styles.actionText}>Tất cả chuyến</ThemedText>
-						</TouchableOpacity>
-					</View>
+					<ThemedText style={styles.sectionTitle}>
+						{trip.status === 'pending_acceptance' ? 'Xác nhận chuyến đi' : 'Thao tác nhanh'}
+					</ThemedText>
+					
+					{trip.status === 'pending_acceptance' ? (
+						<View style={styles.acceptRejectContainer}>
+							<TouchableOpacity 
+								style={[styles.actionButton, styles.acceptButton]}
+								onPress={handleAcceptTrip}
+								disabled={submitting}
+							>
+								<ThemedText style={styles.acceptButtonText}>
+									{submitting ? 'Đang xử lý...' : '✓ Chấp nhận'}
+								</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
+								style={[styles.actionButton, styles.rejectButton]}
+								onPress={() => setShowRejectModal(true)}
+								disabled={submitting}
+							>
+								<ThemedText style={styles.rejectButtonText}>✗ Từ chối</ThemedText>
+							</TouchableOpacity>
+						</View>
+					) : (
+						<View style={styles.actionGrid}>
+							<TouchableOpacity 
+								style={styles.actionCard}
+								onPress={() => router.push('/(driver)/track')}
+							>
+								<ThemedText style={styles.actionIcon}>🗺️</ThemedText>
+								<ThemedText style={styles.actionText}>Xem bản đồ</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
+								style={styles.actionCard}
+								onPress={() => router.push(`/(driver)/trips/${trip.id}`)}
+							>
+								<ThemedText style={styles.actionIcon}>📋</ThemedText>
+								<ThemedText style={styles.actionText}>Chi tiết</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
+								style={styles.actionCard}
+								onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
+							>
+								<ThemedText style={styles.actionIcon}>⚠️</ThemedText>
+								<ThemedText style={styles.actionText}>Báo sự cố</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
+								style={styles.actionCard}
+								onPress={() => router.push('/(driver)/trips' as any)}
+							>
+								<ThemedText style={styles.actionIcon}>📦</ThemedText>
+								<ThemedText style={styles.actionText}>Tất cả chuyến</ThemedText>
+							</TouchableOpacity>
+						</View>
+					)}
 				</View>
 
 				{/* Notes if any */}
@@ -251,6 +386,87 @@ export default function DriverHome() {
 					</View>
 				)}
 			</ScrollView>
+
+			{/* Reject Modal */}
+			<Modal
+				visible={showRejectModal}
+				transparent
+				animationType="slide"
+				onRequestClose={() => setShowRejectModal(false)}
+			>
+				<View style={styles.modalOverlay}>
+					<View style={styles.modalContent}>
+						<ThemedText style={styles.modalTitle}>Từ chối chuyến đi</ThemedText>
+						<ThemedText style={styles.modalSubtitle}>
+							Chọn danh mục và nhập lý do từ chối (tối thiểu 10 ký tự)
+						</ThemedText>
+						
+						{/* Category Picker */}
+						<View style={styles.pickerContainer}>
+							<ThemedText style={styles.pickerLabel}>Danh mục từ chối</ThemedText>
+							<View style={styles.pickerWrapper}>
+								<Picker
+									selectedValue={rejectCategory}
+									onValueChange={(value) => setRejectCategory(value)}
+									style={styles.picker}
+									dropdownIconColor="#F2C94C"
+								>
+									<Picker.Item label="-- Chọn danh mục --" value="" color="#6B7280" />
+									<Picker.Item label="🔧 Xe hỏng" value="vehicle_issue" color="#FFFFFF" />
+									<Picker.Item label="🏥 Ốm/sự cố cá nhân" value="personal_issue" color="#FFFFFF" />
+									<Picker.Item label="⏰ Quá tải thời gian lái xe" value="overtime_violation" color="#FFFFFF" />
+									<Picker.Item label="🚫 Chưa có phép vào địa bàn" value="restricted_area" color="#FFFFFF" />
+									<Picker.Item label="📝 Lý do khác" value="other" color="#FFFFFF" />
+								</Picker>
+							</View>
+						</View>
+
+						{/* Reason Input */}
+						<View style={styles.inputContainer}>
+							<ThemedText style={styles.inputLabel}>Chi tiết lý do</ThemedText>
+							<TextInput
+								style={styles.modalInput}
+								placeholder="Nhập chi tiết lý do từ chối..."
+								placeholderTextColor="#6B7280"
+								value={rejectReason}
+								onChangeText={setRejectReason}
+								multiline
+								numberOfLines={4}
+								textAlignVertical="top"
+							/>
+							<ThemedText style={styles.modalCharCount}>
+								{rejectReason.length}/10 ký tự
+							</ThemedText>
+						</View>
+
+						<View style={styles.modalActions}>
+							<TouchableOpacity
+								style={[styles.modalButton, styles.modalCancelButton]}
+								onPress={() => {
+									setShowRejectModal(false);
+									setRejectCategory('');
+									setRejectReason('');
+								}}
+								disabled={submitting}
+							>
+								<ThemedText style={styles.modalCancelText}>Hủy</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity
+								style={[styles.modalButton, styles.modalConfirmButton]}
+								onPress={handleRequestRejection}
+								disabled={submitting || !rejectCategory || rejectReason.trim().length < 10}
+							>
+								<ThemedText style={styles.modalConfirmText}>
+									{submitting ? 'Đang xử lý...' : 'Gửi yêu cầu'}
+								</ThemedText>
+							</TouchableOpacity>
+						</View>
+					</View>
+				</View>
+			</Modal>
+
+			{/* SOS Button */}
+			<SOSButton />
 		</ThemedView>
 	);
 }
@@ -508,5 +724,138 @@ const styles = StyleSheet.create({
 		fontSize: 14,
 		fontWeight: '700',
 		color: '#1A1A1A',
+	},
+	acceptRejectContainer: {
+		gap: 12,
+		marginTop: 12,
+	},
+	actionButton: {
+		paddingVertical: 16,
+		paddingHorizontal: 24,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	acceptButton: {
+		backgroundColor: '#22C55E',
+	},
+	rejectButton: {
+		backgroundColor: 'rgba(239, 68, 68, 0.15)',
+		borderWidth: 1,
+		borderColor: '#EF4444',
+	},
+	acceptButtonText: {
+		color: '#FFFFFF',
+		fontSize: 16,
+		fontWeight: '700',
+		letterSpacing: 0.5,
+	},
+	rejectButtonText: {
+		color: '#EF4444',
+		fontSize: 16,
+		fontWeight: '700',
+		letterSpacing: 0.5,
+	},
+	modalOverlay: {
+		flex: 1,
+		backgroundColor: 'rgba(0, 0, 0, 0.7)',
+		justifyContent: 'center',
+		alignItems: 'center',
+		padding: 20,
+	},
+	modalContent: {
+		backgroundColor: '#1A1A1A',
+		borderRadius: 16,
+		padding: 24,
+		width: '100%',
+		maxWidth: 400,
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		gap: 16,
+	},
+	modalTitle: {
+		fontSize: 20,
+		fontWeight: '700',
+		color: '#FFFFFF',
+	},
+	modalSubtitle: {
+		fontSize: 14,
+		color: '#9CA3AF',
+		lineHeight: 20,
+	},
+	pickerContainer: {
+		gap: 8,
+	},
+	pickerLabel: {
+		fontSize: 13,
+		fontWeight: '600',
+		color: '#F2C94C',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+	},
+	pickerWrapper: {
+		backgroundColor: '#0A0A0A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		borderRadius: 12,
+		overflow: 'hidden',
+	},
+	picker: {
+		color: '#FFFFFF',
+		backgroundColor: '#0A0A0A',
+	},
+	inputContainer: {
+		gap: 8,
+	},
+	inputLabel: {
+		fontSize: 13,
+		fontWeight: '600',
+		color: '#F2C94C',
+		textTransform: 'uppercase',
+		letterSpacing: 0.5,
+	},
+	modalInput: {
+		backgroundColor: '#0A0A0A',
+		borderWidth: 1,
+		borderColor: '#2D2D2D',
+		borderRadius: 12,
+		padding: 12,
+		color: '#FFFFFF',
+		fontSize: 14,
+		minHeight: 100,
+	},
+	modalCharCount: {
+		fontSize: 12,
+		color: '#6B7280',
+		textAlign: 'right',
+	},
+	modalActions: {
+		flexDirection: 'row',
+		gap: 12,
+		marginTop: 8,
+	},
+	modalButton: {
+		flex: 1,
+		paddingVertical: 12,
+		paddingHorizontal: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	modalCancelButton: {
+		backgroundColor: '#2D2D2D',
+	},
+	modalConfirmButton: {
+		backgroundColor: '#EF4444',
+	},
+	modalCancelText: {
+		color: '#FFFFFF',
+		fontSize: 14,
+		fontWeight: '600',
+	},
+	modalConfirmText: {
+		color: '#FFFFFF',
+		fontSize: 14,
+		fontWeight: '700',
 	},
 });

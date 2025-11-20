@@ -1,54 +1,98 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { create } from 'zustand';
 import { api, LoginResponse } from '@/lib/api';
 
-type AuthContextType = {
+interface AuthStore {
+	// State
 	token: string | null;
 	user: LoginResponse['user'] | null;
+	loading: boolean;
+	
+	// Actions
 	signIn: (email: string, password: string) => Promise<void>;
 	signOut: () => Promise<void>;
-	loading: boolean;
-};
+	initialize: () => Promise<void>;
+	refreshProfile: () => Promise<void>;
+	setToken: (token: string | null) => void;
+	setUser: (user: LoginResponse['user'] | null) => void;
+}
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-	const [token, setToken] = useState<string | null>(null);
-	const [user, setUser] = useState<LoginResponse['user'] | null>(null);
-	const [loading, setLoading] = useState(true);
-
-	useEffect(() => {
-		(async () => {
+export const useAuth = create<AuthStore>((set, get) => ({
+	// Initial state
+	token: null,
+	user: null,
+	loading: true,
+	
+	// Initialize from AsyncStorage
+	initialize: async () => {
+		try {
 			const stored = await AsyncStorage.getItem('auth_token');
 			const userJson = await AsyncStorage.getItem('auth_user');
-			if (stored) setToken(stored);
-			if (userJson) setUser(JSON.parse(userJson));
-			setLoading(false);
-		})();
-	}, []);
-
-	const signIn = async (email: string, password: string) => {
-		const res = await api.login(email, password);
-		await AsyncStorage.setItem('auth_token', res.token);
-		await AsyncStorage.setItem('auth_user', JSON.stringify(res.user));
-		setToken(res.token);
-		setUser(res.user);
-	};
-
-	const signOut = async () => {
-		await AsyncStorage.multiRemove(['auth_token', 'auth_user']);
-		setToken(null);
-		setUser(null);
-	};
-
-	const value = useMemo(() => ({ token, user, signIn, signOut, loading }), [token, user, loading]);
-	return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-};
-
-export function useAuth() {
-	const ctx = useContext(AuthContext);
-	if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-	return ctx;
-}
+			
+			set({
+				token: stored || null,
+				user: userJson ? JSON.parse(userJson) : null,
+				loading: false,
+			});
+		} catch (error) {
+			console.error('Failed to initialize auth:', error);
+			set({ loading: false });
+		}
+	},
+	
+	// Sign in
+	signIn: async (email: string, password: string) => {
+		try {
+			const res = await api.login(email, password);
+			
+			// Save to AsyncStorage
+			await AsyncStorage.setItem('auth_token', res.token);
+			await AsyncStorage.setItem('auth_user', JSON.stringify(res.user));
+			
+			// Update state
+			set({
+				token: res.token,
+				user: res.user,
+			});
+		} catch (error) {
+			console.error('Sign in failed:', error);
+			throw error;
+		}
+	},
+	
+	// Sign out
+	signOut: async () => {
+		try {
+			// Clear AsyncStorage
+			await AsyncStorage.multiRemove(['auth_token', 'auth_user']);
+			
+			// Clear state
+			set({
+				token: null,
+				user: null,
+			});
+		} catch (error) {
+			console.error('Sign out failed:', error);
+			throw error;
+		}
+	},
+	
+	// Refresh profile from API
+	refreshProfile: async () => {
+		try {
+			const profile = await api.getProfile();
+			set({ user: profile });
+			
+			// Update AsyncStorage
+			await AsyncStorage.setItem('auth_user', JSON.stringify(profile));
+		} catch (error) {
+			console.error('Failed to refresh profile:', error);
+		}
+	},
+	
+	// Setters (for manual updates if needed)
+	setToken: (token: string | null) => set({ token }),
+	setUser: (user: LoginResponse['user'] | null) => set({ user }),
+}));
 
 

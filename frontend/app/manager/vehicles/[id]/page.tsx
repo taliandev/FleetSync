@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { getVehicle, updateVehicle, deleteVehicle, getDrivers, assignDriverToVehicle, unassignDriverFromVehicle } from '@/lib/api'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
+import UserAvatar from '@/components/UserAvatar'
 
 export default function VehicleDetailPage() {
   const params = useParams()
@@ -310,11 +311,11 @@ export default function VehicleDetailPage() {
                         className="flex items-center gap-3 flex-1 cursor-pointer"
                         onClick={() => router.push(`/manager/drivers/${primaryDriver.id}`)}
                       >
-                        <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
-                          <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                          </svg>
-                        </div>
+                        <UserAvatar 
+                          name={primaryDriver.full_name} 
+                          avatarUrl={primaryDriver.avatar_url}
+                          size="md"
+                        />
                         <div>
                           <p className="font-semibold text-black dark:text-white">{primaryDriver.full_name}</p>
                           <p className="text-sm text-gray-600 dark:text-gray-400">{primaryDriver.phone}</p>
@@ -353,11 +354,11 @@ export default function VehicleDetailPage() {
                         className="flex items-center gap-3 flex-1 cursor-pointer"
                         onClick={() => router.push(`/manager/drivers/${secondaryDriver.id}`)}
                       >
-                        <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
-                          <svg className="w-5 h-5 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                          </svg>
-                        </div>
+                        <UserAvatar 
+                          name={secondaryDriver.full_name} 
+                          avatarUrl={secondaryDriver.avatar_url}
+                          size="md"
+                        />
                         <div>
                           <p className="font-semibold text-black dark:text-white">{secondaryDriver.full_name}</p>
                           <p className="text-sm text-gray-600 dark:text-gray-400">{secondaryDriver.phone}</p>

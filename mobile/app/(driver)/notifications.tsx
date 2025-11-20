@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { router } from 'expo-router';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect } from '@react-navigation/native';
+import { useNotifications } from '@/store/notifications';
 
 type Notification = {
 	id: string;
@@ -21,6 +22,7 @@ export default function NotificationsScreen() {
 	const [notifications, setNotifications] = useState<Notification[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
+	const { setUnreadCount, decrementUnread, markAllAsRead: markAllAsReadStore } = useNotifications();
 
 	useFocusEffect(
 		React.useCallback(() => {
@@ -33,6 +35,9 @@ export default function NotificationsScreen() {
 		try {
 			const data = await api.getNotifications();
 			setNotifications(data);
+			// Update unread count in store
+			const count = data.filter((n: Notification) => !n.read).length;
+			setUnreadCount(count);
 		} catch (error) {
 			console.error('Failed to load notifications:', error);
 		} finally {
@@ -49,6 +54,8 @@ export default function NotificationsScreen() {
 				setNotifications((prev) =>
 					prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
 				);
+				// Decrement unread count in store
+				decrementUnread();
 			} catch (error) {
 				console.error('Failed to mark as read:', error);
 			}
@@ -71,6 +78,8 @@ export default function NotificationsScreen() {
 		try {
 			await api.markAllNotificationsAsRead();
 			setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+			// Reset unread count in store
+			markAllAsReadStore();
 		} catch (error) {
 			console.error('Failed to mark all as read:', error);
 		}

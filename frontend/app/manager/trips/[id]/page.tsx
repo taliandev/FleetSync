@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { getTrip, getTripLocations } from '@/lib/api'
+import { getTrip, getTripLocations, approveRejection } from '@/lib/api'
 import dynamic from 'next/dynamic'
 
 const TripDetailMap = dynamic(() => import('@/components/TripDetailMap'), { ssr: false })
@@ -80,16 +80,22 @@ export default function TripDetailPage() {
   const getStatusBadge = (status: string) => {
     const colors: Record<string, string> = {
       pending: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
-      assigned: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400',
-      in_progress: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
-      completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
-      cancelled: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
+      pending_acceptance: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400',
+      pending_rejection: 'bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-400',
+      assigned: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
+      in_progress: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
+      completed: 'bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-400',
+      rejected: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
+      cancelled: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
     }
     const labels: Record<string, string> = {
       pending: 'Chờ xử lý',
-      assigned: 'Đã gán',
+      pending_acceptance: 'Chờ tài xế xác nhận',
+      pending_rejection: 'Chờ phê duyệt từ chối',
+      assigned: 'Đã nhận chuyến',
       in_progress: 'Đang thực hiện',
       completed: 'Hoàn thành',
+      rejected: 'Đã từ chối',
       cancelled: 'Đã hủy',
     }
     return (
@@ -97,6 +103,34 @@ export default function TripDetailPage() {
         {labels[status] || status}
       </span>
     )
+  }
+
+  const getCategoryLabel = (category: string) => {
+    const labels: Record<string, string> = {
+      vehicle_issue: '🔧 Xe hỏng',
+      personal_issue: '🏥 Ốm/sự cố cá nhân',
+      overtime_violation: '⏰ Quá tải thời gian lái xe',
+      restricted_area: '🚫 Chưa có phép vào địa bàn',
+      other: '📝 Lý do khác',
+    }
+    return labels[category] || category
+  }
+
+  const handleApproveRejection = async (approved: boolean) => {
+    if (!confirm(approved 
+      ? 'Bạn có chắc muốn chấp thuận yêu cầu từ chối? Chuyến đi sẽ bị hủy và tài nguyên sẽ được giải phóng.'
+      : 'Bạn có chắc muốn từ chối yêu cầu? Tài xế sẽ phải chấp nhận chuyến đi này.'
+    )) return
+
+    try {
+      const note = approved ? undefined : prompt('Nhập lý do từ chối yêu cầu (tùy chọn):') || undefined
+      await approveRejection(tripId, approved, note)
+      alert(approved ? 'Đã chấp thuận từ chối chuyến' : 'Đã từ chối yêu cầu từ chối')
+      await loadTripData()
+    } catch (error) {
+      console.error('Error processing rejection:', error)
+      alert('Không thể xử lý yêu cầu')
+    }
   }
 
   if (loading) {
@@ -266,6 +300,75 @@ export default function TripDetailPage() {
         </div>
 
         <div className="space-y-6">
+          {/* Rejection Request Card */}
+          {trip.status === 'pending_rejection' && trip.rejection_category && (
+            <div className="bg-orange-50 dark:bg-orange-900/20 border-2 border-orange-300 dark:border-orange-700 rounded-xl shadow-sm p-6">
+              <div className="flex items-start gap-3 mb-4">
+                <div className="w-10 h-10 bg-orange-500 rounded-full flex items-center justify-center flex-shrink-0">
+                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-lg font-bold text-orange-900 dark:text-orange-200 mb-1">
+                    Yêu cầu từ chối chuyến đi
+                  </h3>
+                  <p className="text-sm text-orange-700 dark:text-orange-300">
+                    Tài xế đã yêu cầu từ chối chuyến này. Vui lòng xem xét và phê duyệt.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3 mb-4">
+                <div className="bg-white dark:bg-zinc-900 rounded-lg p-4">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Danh mục</p>
+                  <p className="font-semibold text-black dark:text-white text-lg">
+                    {getCategoryLabel(trip.rejection_category)}
+                  </p>
+                </div>
+                
+                {trip.rejection_reason && (
+                  <div className="bg-white dark:bg-zinc-900 rounded-lg p-4">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Lý do chi tiết</p>
+                    <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
+                      {trip.rejection_reason}
+                    </p>
+                  </div>
+                )}
+
+                {trip.rejection_requested_at && (
+                  <div className="bg-white dark:bg-zinc-900 rounded-lg p-4">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Thời gian yêu cầu</p>
+                    <p className="font-medium text-black dark:text-white">
+                      {new Date(trip.rejection_requested_at).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => handleApproveRejection(true)}
+                  className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                  Chấp thuận từ chối
+                </button>
+                <button
+                  onClick={() => handleApproveRejection(false)}
+                  className="flex-1 px-4 py-3 bg-gray-600 hover:bg-gray-700 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                  Từ chối yêu cầu
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Trip Info */}
           <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-6">
             <h2 className="text-lg font-semibold text-black dark:text-white mb-4 flex items-center gap-2">

@@ -14,6 +14,7 @@ type User struct {
 	Phone        *string   `json:"phone" db:"phone"`
 	Role         string    `json:"role" db:"role"` // admin, manager, driver
 	Status       string    `json:"status" db:"status"`
+	AvatarURL    *string   `json:"avatar_url" db:"avatar_url"`
 	CreatedAt    time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at" db:"updated_at"`
 }

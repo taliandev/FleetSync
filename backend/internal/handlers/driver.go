@@ -28,7 +28,7 @@ func (h *DriverHandler) GetDrivers(c *gin.Context) {
 		       d.status, d.date_of_birth, d.address, d.emergency_contact, 
 		       d.hire_date, d.created_at, d.updated_at,
 		       vd.vehicle_id, vd.role, v.license_plate, v.vehicle_type,
-		       u.email
+		       u.email, u.avatar_url
 		FROM drivers d
 		LEFT JOIN vehicle_drivers vd ON d.id = vd.driver_id
 		LEFT JOIN vehicles v ON vd.vehicle_id = v.id
@@ -68,7 +68,7 @@ func (h *DriverHandler) GetDrivers(c *gin.Context) {
 			&driver.LicenseType, &driver.Status, &driver.DateOfBirth, &driver.Address,
 			&driver.EmergencyContact, &driver.HireDate, &driver.CreatedAt, &driver.UpdatedAt,
 			&driver.VehicleID, &driver.VehicleRole, &driver.LicensePlate, &driver.VehicleType,
-			&driver.UserEmail,
+			&driver.UserEmail, &driver.AvatarURL,
 		)
 		if err != nil {
 			continue
@@ -613,4 +613,161 @@ func (h *DriverHandler) GetDriversByVehicle(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, drivers)
+}
+
+
+// GetDriverStatistics retrieves statistics for a driver
+func (h *DriverHandler) GetDriverStatistics(c *gin.Context) {
+	// Get user ID from context (authenticated driver)
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
+
+	// Get time range from query params (default: all time)
+	timeRange := c.DefaultQuery("range", "all") // all, month, week
+
+	var startDate time.Time
+	now := time.Now()
+	
+	switch timeRange {
+	case "week":
+		startDate = now.AddDate(0, 0, -7)
+	case "month":
+		startDate = now.AddDate(0, -1, 0)
+	default:
+		startDate = time.Time{} // All time
+	}
+
+	// Build query with optional date filter
+	dateFilter := ""
+	args := []interface{}{userUUID}
+	if !startDate.IsZero() {
+		dateFilter = " AND t.created_at >= $2"
+		args = append(args, startDate)
+	}
+
+	// Get trip statistics
+	var stats struct {
+		TotalTrips      int     `json:"total_trips"`
+		CompletedTrips  int     `json:"completed_trips"`
+		InProgressTrips int     `json:"in_progress_trips"`
+		TotalDistance   float64 `json:"total_distance"`
+		TotalFuelUsed   float64 `json:"total_fuel_used"`
+		TotalFuelCost   float64 `json:"total_fuel_cost"`
+		AvgFuelEfficiency float64 `json:"avg_fuel_efficiency"`
+	}
+
+	query := `
+		SELECT 
+			COUNT(*) as total_trips,
+			COUNT(*) FILTER (WHERE t.status = 'completed') as completed_trips,
+			COUNT(*) FILTER (WHERE t.status = 'in_progress') as in_progress_trips,
+			COALESCE(SUM(tfs.distance_traveled), 0) as total_distance,
+			COALESCE(SUM(tfs.fuel_consumed), 0) as total_fuel_used,
+			COALESCE(SUM(tfs.total_refuel_cost), 0) as total_fuel_cost,
+			COALESCE(AVG(tfs.fuel_efficiency), 0) as avg_fuel_efficiency
+		FROM trips t
+		LEFT JOIN trip_fuel_summary tfs ON t.id = tfs.trip_id
+		WHERE t.driver_id = $1` + dateFilter
+
+	err := h.DB.QueryRow(query, args...).Scan(
+		&stats.TotalTrips,
+		&stats.CompletedTrips,
+		&stats.InProgressTrips,
+		&stats.TotalDistance,
+		&stats.TotalFuelUsed,
+		&stats.TotalFuelCost,
+		&stats.AvgFuelEfficiency,
+	)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get statistics"})
+		return
+	}
+
+	// Get recent trips
+	recentQuery := `
+		SELECT 
+			t.id, t.trip_code, t.status, 
+			COALESCE(ow.name, 'N/A') as origin,
+			COALESCE(dw.name, 'N/A') as destination,
+			t.actual_start_time, t.actual_end_time,
+			tfs.fuel_consumed, tfs.distance_traveled, tfs.fuel_efficiency
+		FROM trips t
+		LEFT JOIN trip_fuel_summary tfs ON t.id = tfs.trip_id
+		LEFT JOIN warehouses ow ON t.origin_warehouse_id = ow.id
+		LEFT JOIN warehouses dw ON t.destination_warehouse_id = dw.id
+		WHERE t.driver_id = $1` + dateFilter + `
+		ORDER BY t.created_at DESC
+		LIMIT 5
+	`
+
+	rows, err := h.DB.Query(recentQuery, args...)
+	if err != nil {
+		fmt.Printf("[GetDriverStatistics] Failed to query recent trips: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get recent trips: %v", err)})
+		return
+	}
+	defer rows.Close()
+
+	type RecentTrip struct {
+		ID              uuid.UUID  `json:"id"`
+		TripCode        string     `json:"trip_code"`
+		Status          string     `json:"status"`
+		Origin          string     `json:"origin"`
+		Destination     string     `json:"destination"`
+		StartTime       *time.Time `json:"start_time"`
+		EndTime         *time.Time `json:"end_time"`
+		FuelConsumed    *float64   `json:"fuel_consumed"`
+		Distance        *float64   `json:"distance"`
+		FuelEfficiency  *float64   `json:"fuel_efficiency"`
+	}
+
+	recentTrips := []RecentTrip{}
+	for rows.Next() {
+		var trip RecentTrip
+		err := rows.Scan(
+			&trip.ID, &trip.TripCode, &trip.Status, &trip.Origin, &trip.Destination,
+			&trip.StartTime, &trip.EndTime,
+			&trip.FuelConsumed, &trip.Distance, &trip.FuelEfficiency,
+		)
+		if err != nil {
+			fmt.Printf("[GetDriverStatistics] Failed to scan trip row: %v\n", err)
+			continue
+		}
+		recentTrips = append(recentTrips, trip)
+	}
+	
+	// Check for errors from iterating over rows
+	if err = rows.Err(); err != nil {
+		fmt.Printf("[GetDriverStatistics] Error iterating rows: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error reading trips: %v", err)})
+		return
+	}
+
+	// Get fuel anomalies count
+	var anomalyCount int
+	anomalyQuery := `
+		SELECT COUNT(*)
+		FROM trip_fuel_summary tfs
+		JOIN trips t ON tfs.trip_id = t.id
+		WHERE t.driver_id = $1 
+			AND tfs.anomaly_detected = true` + dateFilter
+
+	err = h.DB.QueryRow(anomalyQuery, args...).Scan(&anomalyCount)
+	if err != nil {
+		anomalyCount = 0
+	}
+
+	response := gin.H{
+		"statistics": stats,
+		"recent_trips": recentTrips,
+		"anomaly_count": anomalyCount,
+		"time_range": timeRange,
+	}
+
+	c.JSON(http.StatusOK, response)
 }

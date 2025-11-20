@@ -9,6 +9,7 @@ import (
 	"slog-backend/internal/config"
 	"slog-backend/internal/database"
 	"slog-backend/internal/router"
+	"slog-backend/internal/services"
 	"slog-backend/internal/tracking"
 
 	"github.com/redis/go-redis/v9"
@@ -39,6 +40,11 @@ func main() {
 			log.Printf("Warning: tracking service shutdown error: %v", err)
 		}
 	}()
+
+	// Start Incident Monitor Service (auto-escalation & SLA monitoring)
+	incidentMonitor := &services.IncidentMonitorService{DB: db}
+	go incidentMonitor.Start()
+	log.Println("Incident Monitor Service started")
 
 	// Initialize router
 	r := router.Setup(db, trackingSvc)
