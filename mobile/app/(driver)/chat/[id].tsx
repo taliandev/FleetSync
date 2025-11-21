@@ -157,11 +157,13 @@ export default function ChatRoomScreen() {
   };
 
   const renderMessage = ({ item }: { item: any }) => {
-    const isMe = item.sender_id === user?.id;
-    const showAvatar = !isMe;
+    // For driver app: driver's messages = right (blue), manager's messages = left (white)
+    const isMyMessage = item.sender_role === 'driver' || 
+                        (user?.role === 'driver' && item.sender_id === user?.id);
+    const showAvatar = !isMyMessage;
 
     return (
-      <View style={[styles.messageContainer, isMe && styles.myMessageContainer]}>
+      <View style={[styles.messageContainer, isMyMessage && styles.myMessageContainer]}>
         {showAvatar && (
           <View style={styles.avatarContainer}>
             <View style={styles.avatar}>
@@ -172,13 +174,13 @@ export default function ChatRoomScreen() {
           </View>
         )}
 
-        <View style={[styles.messageBubble, isMe ? styles.myBubble : styles.otherBubble]}>
-          {!isMe && (
+        <View style={[styles.messageBubble, isMyMessage ? styles.myBubble : styles.otherBubble]}>
+          {!isMyMessage && (
             <Text style={styles.senderName}>{item.sender_name}</Text>
           )}
 
           {item.message_type === 'text' && (
-            <Text style={[styles.messageText, isMe && styles.myMessageText]}>
+            <Text style={[styles.messageText, isMyMessage && styles.myMessageText]}>
               {item.content}
             </Text>
           )}
@@ -191,7 +193,7 @@ export default function ChatRoomScreen() {
                 resizeMode="cover"
               />
               {item.content && (
-                <Text style={[styles.messageText, isMe && styles.myMessageText]}>
+                <Text style={[styles.messageText, isMyMessage && styles.myMessageText]}>
                   {item.content}
                 </Text>
               )}
@@ -200,19 +202,19 @@ export default function ChatRoomScreen() {
 
           {item.message_type === 'location' && (
             <View style={styles.locationMessage}>
-              <Ionicons name="location" size={24} color={isMe ? '#fff' : '#2563eb'} />
-              <Text style={[styles.messageText, isMe && styles.myMessageText]}>
+              <Ionicons name="location" size={24} color={isMyMessage ? '#fff' : '#2563eb'} />
+              <Text style={[styles.messageText, isMyMessage && styles.myMessageText]}>
                 {item.content || 'Vị trí'}
               </Text>
-              <Text style={[styles.locationCoords, isMe && styles.myMessageText]}>
+              <Text style={[styles.locationCoords, isMyMessage && styles.myMessageText]}>
                 {item.latitude?.toFixed(6)}, {item.longitude?.toFixed(6)}
               </Text>
             </View>
           )}
 
-          <Text style={[styles.timestamp, isMe && styles.myTimestamp]}>
+          <Text style={[styles.timestamp, isMyMessage && styles.myTimestamp]}>
             {new Date(item.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-            {isMe && item.is_read && (
+            {isMyMessage && item.is_read && (
               <Text style={styles.readStatus}> ✓✓</Text>
             )}
           </Text>
