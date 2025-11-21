@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -65,9 +66,32 @@ func (h *SOSHandler) CreateSOS(c *gin.Context) {
 		"severity": severity,
 	}, nil)
 
-	// TODO: Trigger WebSocket notification to all managers/dispatchers
-	// TODO: Send push notifications
-	// TODO: If critical, auto-call emergency services
+	// Get driver name for notification
+	var driverName string
+	h.DB.QueryRow("SELECT full_name FROM users WHERE id = $1", driverID).Scan(&driverName)
+
+	// Create notifications for all managers and admins
+	notificationTitle := "🚨 Emergency SOS Alert"
+	notificationMessage := fmt.Sprintf("%s has sent an emergency SOS alert (%s - %s)", 
+		driverName, req.SOSType, severity)
+	
+	// Get all managers and admins
+	managerQuery := `SELECT id FROM users WHERE role IN ('manager', 'admin') AND status = 'active'`
+	rows, err := h.DB.Query(managerQuery)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var managerID uuid.UUID
+			if rows.Scan(&managerID) == nil {
+				// Create notification
+				h.DB.Exec(`
+					INSERT INTO notifications (user_id, type, title, message, data)
+					VALUES ($1, $2, $3, $4, $5)
+				`, managerID, "sos_alert", notificationTitle, notificationMessage, 
+				fmt.Sprintf(`{"sos_id": "%s", "severity": "%s"}`, sosID, severity))
+			}
+		}
+	}
 
 	c.JSON(http.StatusCreated, gin.H{
 		"id":      sosID,
@@ -249,6 +273,23 @@ func (h *SOSHandler) AcknowledgeSOS(c *gin.Context) {
 	// Log action
 	sosUUID, _ := uuid.Parse(sosID)
 	h.logSOSAction(sosUUID, &responderID, "acknowledged", nil, nil)
+
+	// Notify driver that SOS was acknowledged
+	var driverID uuid.UUID
+	var responderName string
+	h.DB.QueryRow(`
+		SELECT s.driver_id, u.full_name 
+		FROM emergency_sos s 
+		JOIN users u ON u.id = $1 
+		WHERE s.id = $2
+	`, responderID, sosID).Scan(&driverID, &responderName)
+	
+	h.DB.Exec(`
+		INSERT INTO notifications (user_id, type, title, message, data)
+		VALUES ($1, $2, $3, $4, $5)
+	`, driverID, "sos_acknowledged", "✓ SOS Acknowledged", 
+	fmt.Sprintf("Your SOS alert has been acknowledged by %s. Help is on the way.", responderName),
+	fmt.Sprintf(`{"sos_id": "%s"}`, sosID))
 
 	c.JSON(http.StatusOK, gin.H{"message": "SOS acknowledged successfully"})
 }

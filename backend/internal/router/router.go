@@ -218,6 +218,17 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/emergency-contacts", auth.RoleMiddleware("driver"), sosHandler.GetEmergencyContacts)
 		protected.POST("/emergency-contacts", auth.RoleMiddleware("driver"), sosHandler.CreateEmergencyContact)
 		protected.DELETE("/emergency-contacts/:id", auth.RoleMiddleware("driver"), sosHandler.DeleteEmergencyContact)
+
+		// Chat System
+		chatHandler := &handlers.ChatHandler{DB: db}
+		protected.GET("/chat/rooms", chatHandler.GetRooms)
+		protected.GET("/chat/rooms/trip/:trip_id", chatHandler.GetOrCreateRoom)
+		protected.GET("/chat/rooms/:room_id/messages", chatHandler.GetMessages)
+		protected.POST("/chat/rooms/:room_id/messages", chatHandler.SendMessage)
+		protected.POST("/chat/messages/read", chatHandler.MarkAsRead)
+		protected.DELETE("/chat/messages/:message_id", chatHandler.DeleteMessage)
+		protected.GET("/chat/templates", chatHandler.GetTemplates)
+		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "manager"), chatHandler.CreateTemplate)
 	}
 
 	// Health check

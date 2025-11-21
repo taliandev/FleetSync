@@ -640,6 +640,28 @@ export default function TripDetailScreen() {
 								<ThemedText style={styles.btnTrackText}>🗺️ Xem bản đồ toàn màn hình</ThemedText>
 							</TouchableOpacity>
 							<TouchableOpacity 
+								onPress={async () => {
+									try {
+										console.log('Opening chat for trip:', id);
+										// Get or create chat room for this trip
+										const { useChatStore } = await import('@/store/chat');
+										const room = await useChatStore.getState().fetchRoomForTrip(id!);
+										console.log('Room fetched:', room);
+										if (room) {
+											router.push(`/(driver)/chat/${room.id}` as any);
+										} else {
+											Alert.alert('Lỗi', 'Không thể tạo phòng chat. Vui lòng thử lại.');
+										}
+									} catch (error: any) {
+										console.error('Chat error:', error);
+										Alert.alert('Lỗi', error.message || 'Không thể mở chat');
+									}
+								}} 
+								style={styles.btnChat}
+							>
+								<ThemedText style={styles.btnChatText}>💬 Chat với quản lý</ThemedText>
+							</TouchableOpacity>
+							<TouchableOpacity 
 								onPress={() => router.push(`/(driver)/incidents/new?trip_id=${id}`)} 
 								style={styles.btnSecondary}
 							>
@@ -885,6 +907,19 @@ const styles = StyleSheet.create({
 	},
 	btnTrackText: { 
 		color: '#F2C94C', 
+		fontWeight: '700',
+		fontSize: 15,
+	},
+	btnChat: {
+		backgroundColor: '#1A1A1A',
+		padding: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+		borderWidth: 1,
+		borderColor: '#2563eb',
+	},
+	btnChatText: { 
+		color: '#2563eb', 
 		fontWeight: '700',
 		fontSize: 15,
 	},

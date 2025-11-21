@@ -1095,6 +1095,169 @@ func RunMigrations(db *sql.DB) error {
 	LEFT JOIN users ack_user ON s.acknowledged_by = ack_user.id
 	WHERE s.status IN ('pending', 'acknowledged', 'responding')
 	ORDER BY s.created_at DESC;
+
+	-- ============================================
+	-- Migration 016: Chat System
+	-- ============================================
+	
+	-- Chat rooms table (one room per trip)
+	CREATE TABLE IF NOT EXISTS chat_rooms (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		trip_id UUID NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+		driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		
+		-- Room metadata
+		name VARCHAR(255),
+		status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'archived', 'closed')),
+		
+		-- Participants (JSON array of user IDs)
+		participants JSONB DEFAULT '[]',
+		
+		-- Last activity
+		last_message_at TIMESTAMP,
+		last_message_preview TEXT,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		
+		UNIQUE(trip_id)
+	);
+	
+	-- Chat messages table
+	CREATE TABLE IF NOT EXISTS chat_messages (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		room_id UUID NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+		sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		
+		-- Message content
+		message_type VARCHAR(20) DEFAULT 'text' CHECK (message_type IN ('text', 'image', 'video', 'audio', 'file', 'location', 'system')),
+		content TEXT,
+		
+		-- File attachments
+		file_url TEXT,
+		file_name TEXT,
+		file_size INTEGER,
+		file_type VARCHAR(100),
+		
+		-- Location data
+		latitude DECIMAL(10, 8),
+		longitude DECIMAL(11, 8),
+		
+		-- Message metadata
+		reply_to_id UUID REFERENCES chat_messages(id) ON DELETE SET NULL,
+		edited_at TIMESTAMP,
+		deleted_at TIMESTAMP,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	-- Message read status
+	CREATE TABLE IF NOT EXISTS message_read_status (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		message_id UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+		user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		
+		UNIQUE(message_id, user_id)
+	);
+	
+	-- Chat templates
+	CREATE TABLE IF NOT EXISTS chat_templates (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+		
+		title VARCHAR(100) NOT NULL,
+		content TEXT NOT NULL,
+		category VARCHAR(50),
+		
+		is_global BOOLEAN DEFAULT false,
+		is_active BOOLEAN DEFAULT true,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	-- Indexes
+	CREATE INDEX IF NOT EXISTS idx_chat_rooms_trip_id ON chat_rooms(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_chat_rooms_driver_id ON chat_rooms(driver_id);
+	CREATE INDEX IF NOT EXISTS idx_chat_messages_room_id ON chat_messages(room_id);
+	CREATE INDEX IF NOT EXISTS idx_chat_messages_sender_id ON chat_messages(sender_id);
+	CREATE INDEX IF NOT EXISTS idx_chat_messages_created_at ON chat_messages(created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_message_read_status_message_id ON message_read_status(message_id);
+	CREATE INDEX IF NOT EXISTS idx_message_read_status_user_id ON message_read_status(user_id);
+	
+	-- Triggers
+	DROP TRIGGER IF EXISTS trigger_update_chat_rooms_updated_at ON chat_rooms;
+	CREATE TRIGGER trigger_update_chat_rooms_updated_at
+		BEFORE UPDATE ON chat_rooms
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+	
+	DROP TRIGGER IF EXISTS trigger_update_chat_messages_updated_at ON chat_messages;
+	CREATE TRIGGER trigger_update_chat_messages_updated_at
+		BEFORE UPDATE ON chat_messages
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+	
+	-- Function to update room's last message info
+	CREATE OR REPLACE FUNCTION update_room_last_message()
+	RETURNS TRIGGER AS $$
+	BEGIN
+		-- Update room's last message info when new message is added
+		IF TG_OP = 'INSERT' THEN
+			UPDATE chat_rooms 
+			SET 
+				last_message_at = NEW.created_at,
+				last_message_preview = CASE 
+					WHEN NEW.message_type = 'text' THEN LEFT(NEW.content, 100)
+					WHEN NEW.message_type = 'image' THEN '📷 Image'
+					WHEN NEW.message_type = 'video' THEN '🎥 Video'
+					WHEN NEW.message_type = 'audio' THEN '🎵 Audio'
+					WHEN NEW.message_type = 'file' THEN '📎 File'
+					WHEN NEW.message_type = 'location' THEN '📍 Location'
+					ELSE '💬 Message'
+				END,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE id = NEW.room_id;
+			
+			RETURN NEW;
+		END IF;
+		
+		RETURN NULL;
+	END;
+	$$ LANGUAGE plpgsql;
+	
+	DROP TRIGGER IF EXISTS trigger_update_room_last_message ON chat_messages;
+	CREATE TRIGGER trigger_update_room_last_message
+		AFTER INSERT ON chat_messages
+		FOR EACH ROW
+		EXECUTE FUNCTION update_room_last_message();
+	
+	-- Insert default templates (only if none exist)
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Safe Driving Reminder', 'Please drive safely and follow traffic rules. Your safety is our priority.', 'safety', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Safe Driving Reminder');
+	
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Route Update', 'There is a route update for your trip. Please check the navigation for the new route.', 'navigation', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Route Update');
+	
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Delivery Confirmation', 'Please confirm when you have successfully delivered the goods to the destination.', 'delivery', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Delivery Confirmation');
+	
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Traffic Alert', 'Be aware of heavy traffic ahead. Consider taking an alternative route if possible.', 'navigation', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Traffic Alert');
+	
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Break Reminder', 'You have been driving for a while. Please take a break when it is safe to do so.', 'safety', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Break Reminder');
+	
+	INSERT INTO chat_templates (title, content, category, is_global, is_active)
+	SELECT 'Emergency Contact', 'If you need immediate assistance, please call our emergency hotline: 1900-xxxx', 'emergency', true, true
+	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Emergency Contact');
 	`
 
 	_, err := db.Exec(migrationSQL)

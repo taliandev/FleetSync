@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.127:8080/api';
+const BASE_URL = 'http://192.168.1.254:8080/api';
 const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
