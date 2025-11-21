@@ -1,6 +1,7 @@
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { useAuth } from '@/store/auth'
+import useSOS from '@/store/sos'
 import { router } from 'expo-router'
 import { useState, useEffect } from 'react'
 import { 
@@ -14,10 +15,11 @@ import {
   getNextMockLocation
 } from '@/utils/mock-gps'
 
-type Tab = 'gps' | 'auth'
+type Tab = 'gps' | 'auth' | 'sos'
 
 export default function DevToolsScreen() {
   const { token, user } = useAuth()
+  const { triggerAutoCrashSOS, isMonitoringAccelerometer, startAccelerometerMonitoring, stopAccelerometerMonitoring, lastGForce } = useSOS()
   const [activeTab, setActiveTab] = useState<Tab>('gps')
   const [mockGPSInfo, setMockGPSInfo] = useState(getMockRouteInfo())
   const [currentLocation, setCurrentLocation] = useState(getNextMockLocation())
@@ -119,6 +121,19 @@ export default function DevToolsScreen() {
               activeTab === 'auth' ? 'text-blue-400' : 'text-gray-500'
             }`}>
               🔑 Auth & API
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            onPress={() => setActiveTab('sos')}
+            className={`flex-1 pb-3 border-b-2 ${
+              activeTab === 'sos' ? 'border-blue-500' : 'border-transparent'
+            }`}
+          >
+            <Text className={`text-center font-semibold ${
+              activeTab === 'sos' ? 'text-blue-400' : 'text-gray-500'
+            }`}>
+              🚨 SOS Test
             </Text>
           </TouchableOpacity>
         </View>
@@ -299,7 +314,7 @@ export default function DevToolsScreen() {
               </Text>
             </View>
           </View>
-        ) : (
+        ) : activeTab === 'auth' ? (
           <View className="p-6 space-y-5">
             {/* User Info Card */}
             <View className="bg-gray-900 rounded-2xl p-5 border border-white/10">
@@ -357,6 +372,134 @@ export default function DevToolsScreen() {
               <View className="bg-gray-800 p-4 rounded-xl">
                 <Text className="text-gray-400 text-xs mb-2">Backend Endpoint</Text>
                 <Text className="text-white font-mono text-sm">http://localhost:8080</Text>
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View className="p-6 space-y-5">
+            {/* Crash Detection Status */}
+            <View className="bg-red-600 rounded-2xl p-5 shadow-lg">
+              <View className="flex-row items-center justify-between mb-3">
+                <Text className="text-white font-bold text-lg">🚨 Crash Detection</Text>
+                <View className={`px-4 py-2 rounded-full ${isMonitoringAccelerometer ? 'bg-green-500' : 'bg-gray-600'}`}>
+                  <Text className="text-white font-bold text-sm">
+                    {isMonitoringAccelerometer ? '● ACTIVE' : 'OFF'}
+                  </Text>
+                </View>
+              </View>
+              
+              <View className="bg-white/10 p-3 rounded-xl mb-3">
+                <Text className="text-red-100 text-xs mb-1">Current G-Force</Text>
+                <Text className="text-white font-bold text-2xl">{lastGForce.toFixed(2)}G</Text>
+                <Text className="text-red-200 text-xs mt-1">
+                  {lastGForce > 2.2 ? '🚨 CRASH!' : lastGForce > 1.8 ? '⚠️ High' : '✓ Normal'}
+                </Text>
+              </View>
+              
+              <Text className="text-red-100 text-sm">Ngưỡng phát hiện: 2.2G (cân bằng)</Text>
+            </View>
+
+            {/* Control Buttons */}
+            <View className="space-y-3">
+              <TouchableOpacity
+                onPress={() => {
+                  if (isMonitoringAccelerometer) {
+                    stopAccelerometerMonitoring()
+                    Alert.alert('Đã tắt', 'Crash detection đã được tắt')
+                  } else {
+                    startAccelerometerMonitoring()
+                    Alert.alert('Đã bật', 'Crash detection đang hoạt động')
+                  }
+                }}
+                className={`py-4 rounded-xl items-center shadow-lg ${isMonitoringAccelerometer ? 'bg-orange-600' : 'bg-green-600'}`}
+              >
+                <Text className="text-white font-bold text-lg">
+                  {isMonitoringAccelerometer ? '⏸️ Tắt Monitoring' : '▶️ Bật Monitoring'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  Alert.alert(
+                    'Simulate Crash',
+                    'Bạn có chắc muốn simulate va chạm?',
+                    [
+                      { text: 'Hủy', style: 'cancel' },
+                      {
+                        text: 'Simulate',
+                        style: 'destructive',
+                        onPress: () => {
+                          triggerAutoCrashSOS(3.5, 15)
+                          Alert.alert('🚨 Crash Detected!', 'Countdown đã bắt đầu')
+                        }
+                      }
+                    ]
+                  )
+                }}
+                className="bg-red-600 py-4 rounded-xl items-center shadow-lg"
+              >
+                <Text className="text-white font-bold text-lg">💥 Simulate Crash (3.5G)</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Info Cards */}
+            <View className="bg-gray-900 rounded-2xl p-5 border border-white/10">
+              <Text className="text-white font-bold text-lg mb-4">📊 Thông số</Text>
+              
+              <View className="space-y-3">
+                <View className="bg-gray-800 p-3 rounded-xl">
+                  <Text className="text-gray-400 text-xs mb-1">Ngưỡng phát hiện</Text>
+                  <Text className="text-white font-semibold">2.2G (cân bằng)</Text>
+                  <Text className="text-gray-500 text-xs mt-1">
+                    1.8G: Phanh gấp{'\n'}
+                    2.2G: Va chạm nhẹ{'\n'}
+                    3.0G+: Va chạm mạnh
+                  </Text>
+                </View>
+
+                <View className="bg-gray-800 p-3 rounded-xl">
+                  <Text className="text-gray-400 text-xs mb-1">Thời gian countdown</Text>
+                  <Text className="text-white font-semibold">15 giây</Text>
+                </View>
+
+                <View className="bg-gray-800 p-3 rounded-xl">
+                  <Text className="text-gray-400 text-xs mb-1">Update interval</Text>
+                  <Text className="text-white font-semibold">100ms</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Instructions */}
+            <View className="bg-blue-900/30 border border-blue-500/40 p-4 rounded-xl">
+              <Text className="text-blue-300 text-sm leading-6">
+                💡 <Text className="font-bold">Cách test:</Text>{'\n'}
+                1. Bật Monitoring{'\n'}
+                2. Lắc mạnh điện thoại hoặc nhấn "Simulate Crash"{'\n'}
+                3. Countdown 15s sẽ xuất hiện{'\n'}
+                4. Nhấn "Tôi Ổn" để hủy hoặc để tự động gửi SOS
+              </Text>
+            </View>
+
+            {/* Warning */}
+            <View className="bg-yellow-900/20 border border-yellow-600/30 p-4 rounded-xl">
+              <Text className="text-yellow-400 text-xs leading-5 mb-2">
+                ⚠️ Tính năng này cần cài đặt expo-sensors:
+              </Text>
+              <Text className="text-yellow-300 text-xs font-mono">
+                cd mobile{'\n'}
+                npx expo install expo-sensors
+              </Text>
+            </View>
+            
+            {/* Debug Info */}
+            <View className="bg-gray-900 rounded-2xl p-5 border border-white/10">
+              <Text className="text-white font-bold text-lg mb-4">🐛 Debug</Text>
+              
+              <View className="bg-gray-800 p-3 rounded-xl">
+                <Text className="text-gray-400 text-xs mb-1">Kiểm tra Console</Text>
+                <Text className="text-white text-sm">
+                  Mở React Native Debugger hoặc Metro logs để xem G-force real-time
+                </Text>
               </View>
             </View>
           </View>

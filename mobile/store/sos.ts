@@ -2,9 +2,24 @@ import { create } from 'zustand';
 import * as Location from 'expo-location';
 import { api } from '@/lib/api';
 
-// Temporarily disable accelerometer to avoid expo-sensors dependency issues
-// TODO: Re-enable when expo-sensors is properly configured
-const ENABLE_CRASH_DETECTION = false;
+// Try to import Accelerometer, fallback if not available
+let Accelerometer: any = null;
+try {
+  const sensors = require('expo-sensors');
+  Accelerometer = sensors.Accelerometer;
+} catch (error) {
+  console.warn('expo-sensors not installed. Crash detection disabled.');
+}
+
+// Enable crash detection only if expo-sensors is available
+const ENABLE_CRASH_DETECTION = Accelerometer !== null;
+const CRASH_THRESHOLD_G = 2.2; // G-force threshold for crash detection (2.2G - balanced)
+const COUNTDOWN_SECONDS = 15; // Countdown time before auto-sending SOS
+
+console.log('🚨 SOS Store initialized');
+console.log('📦 Accelerometer available:', Accelerometer !== null);
+console.log('✅ Crash detection enabled:', ENABLE_CRASH_DETECTION);
+console.log('🎯 Threshold:', CRASH_THRESHOLD_G + 'G');
 
 interface SOSLocation {
   latitude: number;
@@ -106,23 +121,58 @@ const useSOS = create<SOSState>((set, get) => ({
 
   startAccelerometerMonitoring: () => {
     if (!ENABLE_CRASH_DETECTION) {
-      console.log('Crash detection disabled');
+      console.log('❌ Crash detection disabled - expo-sensors not available');
+      console.log('📦 Install: cd mobile && npx expo install expo-sensors');
       return;
     }
     
-    // TODO: Implement when expo-sensors is properly configured
-    // Accelerometer.setUpdateInterval(100);
-    // accelerometerSubscription = Accelerometer.addListener((data) => {
-    //   const gForce = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
-    //   set({ lastGForce: gForce });
-    //   if (gForce > 3.0) {
-    //     const state = get();
-    //     if (!state.sosActive) {
-    //       state.triggerAutoCrashSOS(gForce, 0);
-    //     }
-    //   }
-    // });
-    set({ isMonitoringAccelerometer: false });
+    try {
+      console.log('🚀 Starting accelerometer monitoring...');
+      
+      // Set update interval to 100ms for responsive detection
+      Accelerometer.setUpdateInterval(100);
+      
+      let previousSpeed = 0;
+      let sampleCount = 0;
+      
+      accelerometerSubscription = Accelerometer.addListener((data: any) => {
+        sampleCount++;
+        
+        // Calculate total G-force (magnitude of acceleration vector)
+        const gForce = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
+        
+        // Estimate speed change (simplified)
+        const speedChange = Math.abs(gForce - previousSpeed);
+        previousSpeed = gForce;
+        
+        set({ lastGForce: gForce });
+        
+        // Log every 10 samples (1 second)
+        if (sampleCount % 10 === 0) {
+          console.log(`📊 G-force: ${gForce.toFixed(2)}G (threshold: ${CRASH_THRESHOLD_G}G)`);
+        }
+        
+        // Detect crash: sudden high G-force
+        if (gForce > CRASH_THRESHOLD_G) {
+          const state = get();
+          
+          // Only trigger if not already in SOS mode
+          if (!state.sosActive) {
+            console.log(`🚨 CRASH DETECTED! G-force: ${gForce.toFixed(2)}G`);
+            console.log(`⚡ Speed change: ${speedChange.toFixed(2)}`);
+            state.triggerAutoCrashSOS(gForce, speedChange);
+          }
+        }
+      });
+      
+      set({ isMonitoringAccelerometer: true });
+      console.log('✅ Accelerometer monitoring started successfully');
+      console.log(`🎯 Threshold: ${CRASH_THRESHOLD_G}G`);
+      console.log('💡 Shake your device to test!');
+    } catch (error) {
+      console.error('❌ Failed to start accelerometer monitoring:', error);
+      set({ isMonitoringAccelerometer: false });
+    }
   },
 
   stopAccelerometerMonitoring: () => {
@@ -162,11 +212,11 @@ const useSOS = create<SOSState>((set, get) => ({
   triggerAutoCrashSOS: async (gForce: number, speedChange: number) => {
     const state = get();
     
-    // Start countdown (15 seconds to cancel)
+    // Start countdown
     set({ 
       sosActive: true, 
       sosType: 'auto_crash',
-      sosCountdown: 15 
+      sosCountdown: COUNTDOWN_SECONDS 
     });
 
     // Countdown timer
