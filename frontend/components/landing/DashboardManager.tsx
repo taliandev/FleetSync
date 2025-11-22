@@ -1,4 +1,25 @@
+'use client'
+
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function DashboardManager() {
+  const { t } = useLanguage()
+  
+  const items = [
+    {
+      title: t('manager.1.title'),
+      description: t('manager.1.desc')
+    },
+    {
+      title: t('manager.2.title'),
+      description: t('manager.2.desc')
+    },
+    {
+      title: t('manager.3.title'),
+      description: t('manager.3.desc')
+    }
+  ]
+  
   return (
     <section className="py-32 bg-black relative overflow-hidden">
       {/* Grid background */}
@@ -10,29 +31,16 @@ export default function DashboardManager() {
             {/* Left: Content */}
             <div>
               <div className="inline-block px-4 py-2 bg-white text-black text-sm font-mono mb-6">
-                FOR MANAGERS
+                {t('manager.badge')}
               </div>
               <h2 className="text-5xl md:text-6xl font-bold text-white mb-8">
-                Command center
+                {t('manager.title1')}
                 <br />
-                <span className="text-gray-500">for your fleet</span>
+                <span className="text-gray-500">{t('manager.title2')}</span>
               </h2>
               
               <div className="space-y-8">
-                {[
-                  {
-                    title: 'Real-Time Overview',
-                    description: 'See every vehicle, every route, every driver. All in one glance.'
-                  },
-                  {
-                    title: 'One-Click Dispatch',
-                    description: 'Assign trips instantly. No phone calls, no confusion.'
-                  },
-                  {
-                    title: 'Performance Analytics',
-                    description: 'Track KPIs, fuel efficiency, and driver behavior automatically.'
-                  }
-                ].map((item, i) => (
+                {items.map((item, i) => (
                   <div key={i} className="flex gap-6">
                     <div className="flex-shrink-0 w-12 h-12 bg-white text-black rounded-full flex items-center justify-center font-mono text-sm font-bold">
                       {String(i + 1).padStart(2, '0')}
@@ -61,9 +69,9 @@ export default function DashboardManager() {
                 {/* Stats grid */}
                 <div className="grid grid-cols-2 gap-4 mb-6">
                   {[
-                    { label: 'Active', value: '24', color: 'text-green-400' },
+                    { label: t('demo.active'), value: '24', color: 'text-green-400' },
                     { label: 'Completed', value: '156', color: 'text-blue-400' },
-                    { label: 'Idle', value: '8', color: 'text-yellow-400' },
+                    { label: t('demo.idle'), value: '8', color: 'text-yellow-400' },
                     { label: 'Alerts', value: '3', color: 'text-red-400' }
                   ].map((stat, i) => (
                     <div key={i} className="bg-black border border-white/10 rounded-xl p-4">

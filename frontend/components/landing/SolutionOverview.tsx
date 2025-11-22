@@ -1,11 +1,17 @@
+'use client'
+
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function SolutionOverview() {
+  const { t } = useLanguage()
+  
   const features = [
-    { title: 'Real-Time GPS', description: 'Track every vehicle, every second' },
-    { title: 'Smart Routing', description: 'AI-powered route optimization' },
-    { title: 'Live Dashboard', description: 'Complete fleet visibility' },
-    { title: 'Auto Reports', description: 'Instant insights, zero effort' },
-    { title: 'Instant Alerts', description: 'Know issues before they happen' },
-    { title: 'Driver App', description: 'Mobile-first experience' }
+    { title: t('solution.1.title'), description: t('solution.1.desc') },
+    { title: t('solution.2.title'), description: t('solution.2.desc') },
+    { title: t('solution.3.title'), description: t('solution.3.desc') },
+    { title: t('solution.4.title'), description: t('solution.4.desc') },
+    { title: t('solution.5.title'), description: t('solution.5.desc') },
+    { title: t('solution.6.title'), description: t('solution.6.desc') }
   ]
 
   return (
@@ -17,12 +23,12 @@ export default function SolutionOverview() {
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-20">
             <div className="inline-block px-4 py-2 bg-white text-black text-sm font-mono mb-6">
-              THE SOLUTION
+              {t('solution.badge')}
             </div>
             <h2 className="text-5xl md:text-6xl font-bold mb-6">
-              One platform.
+              {t('solution.title1')}
               <br />
-              <span className="text-gray-500">Complete control.</span>
+              <span className="text-gray-500">{t('solution.title2')}</span>
             </h2>
           </div>
 

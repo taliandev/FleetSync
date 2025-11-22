@@ -1,8 +1,14 @@
+'use client'
+
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function TargetCustomers() {
+  const { t } = useLanguage()
+  
   const customers = [
     {
-      title: 'Long-Haul Transport',
-      subtitle: 'Inter-city & cross-country routes',
+      title: t('customers.1.title'),
+      subtitle: t('customers.1.sub'),
       description: 'Optimize fuel costs and driver schedules for long-distance operations',
       icon: (
         <svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -12,8 +18,8 @@ export default function TargetCustomers() {
       stats: '500+ km routes'
     },
     {
-      title: 'Container Logistics',
-      subtitle: 'Heavy cargo & specialized freight',
+      title: t('customers.2.title'),
+      subtitle: t('customers.2.sub'),
       description: 'Track high-value shipments with real-time visibility and security',
       icon: (
         <svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -23,8 +29,8 @@ export default function TargetCustomers() {
       stats: '20+ ton capacity'
     },
     {
-      title: 'Fleet Operators',
-      subtitle: 'Multi-vehicle management',
+      title: t('customers.3.title'),
+      subtitle: t('customers.3.sub'),
       description: 'Centralized control for fleets of 10 to 100+ vehicles',
       icon: (
         <svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -34,8 +40,8 @@ export default function TargetCustomers() {
       stats: '10-100+ vehicles'
     },
     {
-      title: '3PL & Forwarders',
-      subtitle: 'Full-service logistics providers',
+      title: t('customers.4.title'),
+      subtitle: t('customers.4.sub'),
       description: 'End-to-end visibility for complex multi-client operations',
       icon: (
         <svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -48,9 +54,9 @@ export default function TargetCustomers() {
 
   const testimonials = [
     {
-      quote: "SLog transformed our operations. We cut fuel costs by 28% and reduced paperwork by 90%. The ROI was immediate.",
-      author: "Nguyen Van Minh",
-      role: "Operations Director",
+      quote: t('customers.testimonial'),
+      author: t('customers.testimonial.name'),
+      role: t('customers.testimonial.title'),
       company: "VietTrans Logistics",
       fleet: "45 trucks",
       image: "NVM"
@@ -78,20 +84,12 @@ export default function TargetCustomers() {
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z" />
               </svg>
-              <span>WHO WE SERVE</span>
+              <span>{t('customers.badge')}</span>
             </div>
 
             <h2 className="text-4xl md:text-6xl lg:text-7xl font-bold mb-6 leading-tight">
-              Built for{' '}
-              <span className="relative inline-block">
-                <span className="relative z-10">professionals</span>
-                <span className="absolute bottom-2 left-0 w-full h-3 bg-white/20 -rotate-1" />
-              </span>
+              {t('customers.title')}
             </h2>
-
-            <p className="text-xl md:text-2xl text-gray-400 max-w-3xl mx-auto">
-              Trusted by Vietnam's leading logistics companies
-            </p>
           </div>
 
           {/* Customer Cards */}

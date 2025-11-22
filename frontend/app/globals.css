@@ -11,6 +11,15 @@
   }
 }
 
+@keyframes shimmer {
+  0% {
+    background-position: -250% 0;
+  }
+  100% {
+    background-position: 250% 0;
+  }
+}
+
 @keyframes blob {
   0%,
   100% {
@@ -26,6 +35,10 @@
 
 .animate-blob {
   animation: blob 7s infinite;
+}
+
+.animate-shimmer {
+  animation: shimmer 3s infinite;
 }
 
 :root {

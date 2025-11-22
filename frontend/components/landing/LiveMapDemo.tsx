@@ -1,6 +1,10 @@
 'use client'
 
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function LiveMapDemo() {
+  const { t } = useLanguage()
+  
   return (
     <section id="demo" className="py-32 bg-black text-white relative overflow-hidden">
       {/* Gradient orb */}
@@ -10,13 +14,13 @@ export default function LiveMapDemo() {
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <div className="inline-block px-4 py-2 bg-white text-black text-sm font-mono mb-6">
-              LIVE DEMO
+              {t('demo.badge')}
             </div>
             <h2 className="text-5xl md:text-6xl font-bold mb-6">
-              See it in <span className="italic">action</span>
+              {t('demo.title')}
             </h2>
             <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-              Real-time tracking with sub-second updates. Watch your fleet move.
+              {t('demo.subtitle')}
             </p>
           </div>
 
@@ -29,16 +33,16 @@ export default function LiveMapDemo() {
               <div className="flex items-center justify-between p-6 border-b border-white/10">
                 <div className="flex items-center gap-3">
                   <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-                  <span className="text-sm font-mono">LIVE</span>
+                  <span className="text-sm font-mono">{t('demo.live')}</span>
                 </div>
                 <div className="flex items-center gap-6 text-sm">
                   <div className="flex items-center gap-2">
                     <div className="w-2 h-2 bg-green-400 rounded-full"></div>
-                    <span className="text-gray-400">Active: 24</span>
+                    <span className="text-gray-400">{t('demo.active')}: 24</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="w-2 h-2 bg-gray-600 rounded-full"></div>
-                    <span className="text-gray-400">Idle: 8</span>
+                    <span className="text-gray-400">{t('demo.idle')}: 8</span>
                   </div>
                 </div>
               </div>
@@ -93,16 +97,16 @@ export default function LiveMapDemo() {
                   <div className="bg-black/80 backdrop-blur-xl border border-white/20 rounded-2xl p-8 min-w-[300px]">
                     <div className="text-center">
                       <div className="text-5xl font-bold mb-2">32</div>
-                      <div className="text-sm text-gray-400 uppercase tracking-wider">Total Vehicles</div>
+                      <div className="text-sm text-gray-400 uppercase tracking-wider">{t('demo.total')}</div>
                     </div>
                     <div className="grid grid-cols-2 gap-4 mt-6">
                       <div className="text-center">
                         <div className="text-2xl font-bold text-green-400">24</div>
-                        <div className="text-xs text-gray-500">Moving</div>
+                        <div className="text-xs text-gray-500">{t('demo.moving')}</div>
                       </div>
                       <div className="text-center">
                         <div className="text-2xl font-bold text-gray-400">8</div>
-                        <div className="text-xs text-gray-500">Stopped</div>
+                        <div className="text-xs text-gray-500">{t('demo.stopped')}</div>
                       </div>
                     </div>
                   </div>

@@ -1,9 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { useLanguage } from '@/contexts/LanguageContext'
 
 export default function FinalCTA() {
   const router = useRouter()
+  const { t } = useLanguage()
 
   return (
     <>
@@ -18,12 +20,10 @@ export default function FinalCTA() {
         <div className="container mx-auto px-6 relative z-10">
           <div className="max-w-4xl mx-auto text-center">
             <h2 className="text-6xl md:text-7xl font-bold mb-8">
-              Ready to transform
-              <br />
-              your logistics?
+              {t('cta.title')}
             </h2>
             <p className="text-xl text-gray-400 mb-12 max-w-2xl mx-auto">
-              Join hundreds of companies already using SLog to manage their fleets more efficiently.
+              {t('cta.subtitle')}
             </p>
 
             <div className="flex flex-wrap justify-center gap-4 mb-12">
@@ -31,12 +31,12 @@ export default function FinalCTA() {
                 onClick={() => router.push('/login')}
                 className="px-10 py-5 bg-white text-black font-semibold rounded-full hover:bg-gray-100 transition-all text-lg"
               >
-                Start Free Trial
+                {t('cta.trial')}
               </button>
               <button
                 className="px-10 py-5 bg-white/10 backdrop-blur-sm text-white font-semibold rounded-full border border-white/20 hover:bg-white/20 transition-all text-lg"
               >
-                Schedule Demo
+                {t('cta.demo')}
               </button>
             </div>
 
@@ -45,19 +45,19 @@ export default function FinalCTA() {
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>
-                <span>30-day free trial</span>
+                <span>{t('cta.feature1')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>
-                <span>No credit card required</span>
+                <span>{t('cta.feature2')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>
-                <span>Cancel anytime</span>
+                <span>{t('cta.feature3')}</span>
               </div>
             </div>
           </div>

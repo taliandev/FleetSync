@@ -1,4 +1,10 @@
+'use client'
+
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function Benefits() {
+  const { t } = useLanguage()
+  
   return (
     <section className="py-32 bg-black text-white relative overflow-hidden">
       {/* Gradient orbs */}
@@ -9,21 +15,21 @@ export default function Benefits() {
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-20">
             <div className="inline-block px-4 py-2 bg-white text-black text-sm font-mono mb-6">
-              RESULTS
+              {t('benefits.badge')}
             </div>
             <h2 className="text-5xl md:text-6xl font-bold mb-6">
-              Real impact.
+              {t('benefits.title1')}
               <br />
-              <span className="text-gray-500">Real numbers.</span>
+              <span className="text-gray-500">{t('benefits.title2')}</span>
             </h2>
           </div>
 
           {/* Big stats */}
           <div className="grid md:grid-cols-3 gap-12 mb-20">
             {[
-              { value: '30%', label: 'Cost Reduction', sublabel: 'Average fuel savings' },
-              { value: '45%', label: 'Efficiency Gain', sublabel: 'Faster dispatch times' },
-              { value: '99%', label: 'Satisfaction', sublabel: 'Customer rating' }
+              { value: '30%', label: t('benefits.stat1'), sublabel: t('benefits.stat1.sub') },
+              { value: '45%', label: t('benefits.stat2'), sublabel: t('benefits.stat2.sub') },
+              { value: '99%', label: t('benefits.stat3'), sublabel: t('benefits.stat3.sub') }
             ].map((stat, i) => (
               <div key={i} className="text-center">
                 <div className="text-7xl md:text-8xl font-bold mb-4 bg-gradient-to-b from-white to-gray-600 bg-clip-text text-transparent">
@@ -38,12 +44,12 @@ export default function Benefits() {
           {/* Benefits grid */}
           <div className="grid md:grid-cols-2 gap-8">
             {[
-              'Lower operational costs',
-              'Improved fleet utilization',
-              'Complete transparency',
-              'Automated reporting',
-              'Better driver performance',
-              'Optimized routes'
+              t('benefits.1'),
+              t('benefits.2'),
+              t('benefits.3'),
+              t('benefits.4'),
+              t('benefits.5'),
+              t('benefits.6')
             ].map((benefit, i) => (
               <div
                 key={i}

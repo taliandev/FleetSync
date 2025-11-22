@@ -1,4 +1,9 @@
+'use client'
+
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function Footer() {
+  const { t } = useLanguage()
   const socialLinks = [
     {
       name: 'Facebook',
@@ -79,8 +84,7 @@ export default function Footer() {
               </span>
             </h3>
             <p className="text-gray-400 text-sm leading-relaxed mb-6">
-              Modern fleet management platform built for Vietnamese logistics companies. 
-              Track, optimize, and scale your operations with confidence.
+              {t('footer.tagline')}
             </p>
             
             {/* Social Links */}
@@ -103,7 +107,7 @@ export default function Footer() {
           {/* Links Columns */}
           <div className="md:col-span-2">
             <h4 className="font-semibold mb-4 text-sm uppercase tracking-wider text-gray-300">
-              Product
+              {t('footer.product')}
             </h4>
             <ul className="space-y-3">
               {footerLinks.product.map((link) => (
@@ -124,7 +128,7 @@ export default function Footer() {
 
           <div className="md:col-span-2">
             <h4 className="font-semibold mb-4 text-sm uppercase tracking-wider text-gray-300">
-              Company
+              {t('footer.company')}
             </h4>
             <ul className="space-y-3">
               {footerLinks.company.map((link) => (
@@ -145,7 +149,7 @@ export default function Footer() {
 
           <div className="md:col-span-2">
             <h4 className="font-semibold mb-4 text-sm uppercase tracking-wider text-gray-300">
-              Support
+              {t('footer.support')}
             </h4>
             <ul className="space-y-3">
               {footerLinks.support.map((link) => (
@@ -190,7 +194,7 @@ export default function Footer() {
         <div className="pt-8 border-t border-white/10">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4">
             <p className="text-sm text-gray-500">
-              &copy; {new Date().getFullYear()} SLog. All rights reserved.
+              {t('footer.copyright')}
             </p>
             
             <div className="flex items-center gap-6">

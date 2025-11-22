@@ -1,10 +1,14 @@
 'use client'
 
+import { useLanguage } from '@/contexts/LanguageContext'
+
 export default function Pricing() {
+  const { t } = useLanguage()
+  
   const plans = [
     {
-      name: 'Starter',
-      description: 'For small fleets',
+      name: t('pricing.starter'),
+      description: t('pricing.starter.desc'),
       features: [
         'Up to 10 vehicles',
         'Real-time GPS tracking',
@@ -14,8 +18,8 @@ export default function Pricing() {
       ]
     },
     {
-      name: 'Pro',
-      description: 'For growing businesses',
+      name: t('pricing.pro'),
+      description: t('pricing.pro.desc'),
       features: [
         'Up to 50 vehicles',
         'Everything in Starter',
@@ -27,8 +31,8 @@ export default function Pricing() {
       popular: true
     },
     {
-      name: 'Enterprise',
-      description: 'For large operations',
+      name: t('pricing.enterprise'),
+      description: t('pricing.enterprise.desc'),
       features: [
         'Unlimited vehicles',
         'Everything in Pro',
@@ -46,13 +50,13 @@ export default function Pricing() {
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-20">
             <div className="inline-block px-4 py-2 bg-black text-white text-sm font-mono mb-6">
-              PRICING
+              {t('pricing.badge')}
             </div>
             <h2 className="text-5xl md:text-6xl font-bold text-black mb-6">
-              Simple, transparent pricing
+              {t('pricing.title')}
             </h2>
             <p className="text-xl text-gray-600">
-              Choose the plan that fits your fleet size
+              {t('pricing.subtitle')}
             </p>
           </div>
 
@@ -69,7 +73,7 @@ export default function Pricing() {
                 {plan.popular && (
                   <div className="absolute -top-4 left-1/2 -translate-x-1/2">
                     <span className="bg-white text-black px-6 py-2 rounded-full text-sm font-mono font-bold">
-                      POPULAR
+                      {t('pricing.popular')}
                     </span>
                   </div>
                 )}
@@ -82,9 +86,9 @@ export default function Pricing() {
                 </div>
 
                 <div className="mb-8">
-                  <div className="text-5xl font-bold mb-2">Custom</div>
+                  <div className="text-5xl font-bold mb-2">{t('pricing.custom')}</div>
                   <p className={`text-sm ${plan.popular ? 'text-gray-400' : 'text-gray-600'}`}>
-                    Contact for pricing
+                    {t('pricing.contact')}
                   </p>
                 </div>
 
@@ -120,7 +124,7 @@ export default function Pricing() {
                       : 'bg-black text-white hover:bg-gray-900'
                   }`}
                 >
-                  Contact Sales
+                  {t('pricing.cta')}
                 </button>
               </div>
             ))}
@@ -128,9 +132,9 @@ export default function Pricing() {
 
           <div className="text-center mt-12">
             <p className="text-gray-600">
-              Need help choosing?{' '}
+              {t('pricing.help')}{' '}
               <a href="#" className="text-black font-semibold underline">
-                Talk to our team
+                {t('pricing.talk')}
               </a>
             </p>
           </div>
