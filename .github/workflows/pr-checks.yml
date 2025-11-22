@@ -1,0 +1,117 @@
+name: PR Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  pr-title-check:
+    name: PR Title Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR title
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            style
+            refactor
+            perf
+            test
+            chore
+          requireScope: false
+
+  pr-size-check:
+    name: PR Size Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR size
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const additions = pr.additions;
+            const deletions = pr.deletions;
+            const total = additions + deletions;
+            
+            let label = '';
+            if (total < 100) label = 'size/XS';
+            else if (total < 300) label = 'size/S';
+            else if (total < 1000) label = 'size/M';
+            else if (total < 3000) label = 'size/L';
+            else label = 'size/XL';
+            
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: [label]
+            });
+            
+            if (total > 3000) {
+              core.warning('⚠️ This PR is very large. Consider breaking it into smaller PRs.');
+            }
+
+  code-review-checklist:
+    name: Code Review Checklist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post review checklist
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = `
+            ## 📋 Code Review Checklist
+            
+            Please ensure the following before merging:
+            
+            ### Code Quality
+            - [ ] Code follows project style guidelines
+            - [ ] No console.log or debug statements
+            - [ ] Error handling is implemented
+            - [ ] Code is well-commented where necessary
+            
+            ### Testing
+            - [ ] Unit tests added/updated
+            - [ ] All tests passing
+            - [ ] Manual testing completed
+            
+            ### Documentation
+            - [ ] README updated if needed
+            - [ ] API documentation updated
+            - [ ] Comments added for complex logic
+            
+            ### Security
+            - [ ] No sensitive data exposed
+            - [ ] Input validation implemented
+            - [ ] SQL injection prevention
+            - [ ] XSS prevention
+            
+            ### Performance
+            - [ ] No N+1 queries
+            - [ ] Efficient algorithms used
+            - [ ] Database indexes considered
+            `;
+            
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.pull_request.number
+            });
+            
+            const checklistExists = comments.data.some(comment => 
+              comment.body.includes('Code Review Checklist')
+            );
+            
+            if (!checklistExists) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.payload.pull_request.number,
+                body: body
+              });
+            }
