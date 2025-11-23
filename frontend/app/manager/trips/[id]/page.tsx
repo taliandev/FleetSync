@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { getTrip, getTripLocations, approveRejection } from '@/lib/api'
 import dynamic from 'next/dynamic'
 import ChatWithDriver from '@/components/ChatWithDriver'
+import TripPODCard from '@/components/manager/pod/TripPODCard'
 
 const TripDetailMap = dynamic(() => import('@/components/TripDetailMap'), { ssr: false })
 
@@ -497,6 +498,14 @@ export default function TripDetailPage() {
               )}
             </div>
           </div>
+
+          {/* POD Card */}
+          {(trip.status === 'in_progress' || trip.status === 'completed') && (
+            <TripPODCard 
+              tripId={tripId}
+              onViewDetails={() => router.push(`/manager/pod?trip=${tripId}`)}
+            />
+          )}
 
           {/* Notes */}
           {trip.notes && (

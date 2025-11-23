@@ -1,0 +1,74 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+type ProofOfDelivery struct {
+	ID                  uuid.UUID      `json:"id" db:"id"`
+	TripID              uuid.UUID      `json:"trip_id" db:"trip_id"`
+	LoadingPhotos       pq.StringArray `json:"loading_photos" db:"loading_photos"`
+	LoadingTimestamp    *time.Time     `json:"loading_timestamp" db:"loading_timestamp"`
+	LoadingLocationLat  *float64       `json:"loading_location_lat" db:"loading_location_lat"`
+	LoadingLocationLng  *float64       `json:"loading_location_lng" db:"loading_location_lng"`
+	LoadingNotes        *string        `json:"loading_notes" db:"loading_notes"`
+	DeliveryPhotos      pq.StringArray `json:"delivery_photos" db:"delivery_photos"`
+	DeliveryTimestamp   *time.Time     `json:"delivery_timestamp" db:"delivery_timestamp"`
+	DeliveryLocationLat *float64       `json:"delivery_location_lat" db:"delivery_location_lat"`
+	DeliveryLocationLng *float64       `json:"delivery_location_lng" db:"delivery_location_lng"`
+	RecipientName       *string        `json:"recipient_name" db:"recipient_name"`
+	RecipientPosition   *string        `json:"recipient_position" db:"recipient_position"`
+	RecipientIDPhoto    *string        `json:"recipient_id_photo" db:"recipient_id_photo"`
+	RecipientSignature  *string        `json:"recipient_signature" db:"recipient_signature"`
+	DeliveryNotes       *string        `json:"delivery_notes" db:"delivery_notes"`
+	DriverID            uuid.UUID      `json:"driver_id" db:"driver_id"`
+	CreatedAt           time.Time      `json:"created_at" db:"created_at"`
+	UpdatedAt           time.Time      `json:"updated_at" db:"updated_at"`
+	PODPdfURL           *string        `json:"pod_pdf_url" db:"pod_pdf_url"`
+	PDFGeneratedAt      *time.Time     `json:"pdf_generated_at" db:"pdf_generated_at"`
+}
+
+type PODCargoVerification struct {
+	ID                 uuid.UUID  `json:"id" db:"id"`
+	PODID              uuid.UUID  `json:"pod_id" db:"pod_id"`
+	CargoID            *uuid.UUID `json:"cargo_id" db:"cargo_id"`
+	ScanType           string     `json:"scan_type" db:"scan_type"`
+	Barcode            string     `json:"barcode" db:"barcode"`
+	ScannedAt          time.Time  `json:"scanned_at" db:"scanned_at"`
+	ScannedLocationLat *float64   `json:"scanned_location_lat" db:"scanned_location_lat"`
+	ScannedLocationLng *float64   `json:"scanned_location_lng" db:"scanned_location_lng"`
+	IsVerified         bool       `json:"is_verified" db:"is_verified"`
+	VerificationNotes  *string    `json:"verification_notes" db:"verification_notes"`
+}
+
+// Request DTOs
+type CreateLoadingPODRequest struct {
+	TripID          uuid.UUID `json:"trip_id" binding:"required"`
+	LoadingPhotos   []string  `json:"loading_photos"`
+	LoadingNotes    string    `json:"loading_notes"`
+	LocationLat     float64   `json:"location_lat"`
+	LocationLng     float64   `json:"location_lng"`
+	ScannedBarcodes []string  `json:"scanned_barcodes"`
+}
+
+type CreateDeliveryPODRequest struct {
+	TripID             uuid.UUID `json:"trip_id" binding:"required"`
+	DeliveryPhotos     []string  `json:"delivery_photos" binding:"required"`
+	RecipientName      string    `json:"recipient_name" binding:"required"`
+	RecipientPosition  string    `json:"recipient_position"`
+	RecipientIDPhoto   string    `json:"recipient_id_photo"`
+	RecipientSignature string    `json:"recipient_signature" binding:"required"`
+	DeliveryNotes      string    `json:"delivery_notes"`
+	LocationLat        float64   `json:"location_lat" binding:"required"`
+	LocationLng        float64   `json:"location_lng" binding:"required"`
+	ScannedBarcodes    []string  `json:"scanned_barcodes"`
+}
+
+type PODResponse struct {
+	POD                 ProofOfDelivery         `json:"pod"`
+	CargoVerifications  []PODCargoVerification  `json:"cargo_verifications"`
+	Trip                *Trip                   `json:"trip,omitempty"`
+}

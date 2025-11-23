@@ -1,0 +1,304 @@
+package handlers
+
+import (
+	"database/sql"
+	"net/http"
+	"time"
+
+	"slog-backend/internal/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+type PODHandler struct {
+	db *sql.DB
+}
+
+func NewPODHandler(db *sql.DB) *PODHandler {
+	return &PODHandler{db: db}
+}
+
+// CreateLoadingPOD - Record loading evidence at warehouse
+func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
+	var req models.CreateLoadingPODRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	userID := c.GetString("user_id")
+	driverID, err := uuid.Parse(userID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+		return
+	}
+
+	// Create or update POD record
+	var podID uuid.UUID
+	err = h.db.QueryRow(`
+		INSERT INTO proof_of_delivery (
+			trip_id, driver_id, loading_photos, loading_timestamp,
+			loading_location_lat, loading_location_lng, loading_notes
+		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (trip_id) DO UPDATE SET
+			loading_photos = EXCLUDED.loading_photos,
+			loading_timestamp = EXCLUDED.loading_timestamp,
+			loading_location_lat = EXCLUDED.loading_location_lat,
+			loading_location_lng = EXCLUDED.loading_location_lng,
+			loading_notes = EXCLUDED.loading_notes,
+			updated_at = CURRENT_TIMESTAMP
+		RETURNING id
+	`, req.TripID, driverID, pq.Array(req.LoadingPhotos), time.Now(),
+		req.LocationLat, req.LocationLng, req.LoadingNotes).Scan(&podID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create loading POD: " + err.Error()})
+		return
+	}
+
+	// Save scanned barcodes
+	for _, barcode := range req.ScannedBarcodes {
+		_, err := h.db.Exec(`
+			INSERT INTO pod_cargo_verification (
+				pod_id, barcode, scan_type, scanned_at,
+				scanned_location_lat, scanned_location_lng
+			) VALUES ($1, $2, 'loading', $3, $4, $5)
+		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
+
+		if err != nil {
+			// Log error but continue
+			continue
+		}
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"message": "Loading POD created successfully",
+		"pod_id":  podID,
+	})
+}
+
+// CreateDeliveryPOD - Record delivery evidence and complete POD
+func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
+	var req models.CreateDeliveryPODRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Update POD with delivery info
+	var podID uuid.UUID
+	err := h.db.QueryRow(`
+		UPDATE proof_of_delivery SET
+			delivery_photos = $1,
+			delivery_timestamp = $2,
+			delivery_location_lat = $3,
+			delivery_location_lng = $4,
+			recipient_name = $5,
+			recipient_position = $6,
+			recipient_id_photo = $7,
+			recipient_signature = $8,
+			delivery_notes = $9,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE trip_id = $10
+		RETURNING id
+	`, pq.Array(req.DeliveryPhotos), time.Now(),
+		req.LocationLat, req.LocationLng,
+		req.RecipientName, req.RecipientPosition,
+		req.RecipientIDPhoto, req.RecipientSignature,
+		req.DeliveryNotes, req.TripID).Scan(&podID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create delivery POD: " + err.Error()})
+		return
+	}
+
+	// Save delivery scanned barcodes
+	for _, barcode := range req.ScannedBarcodes {
+		_, err := h.db.Exec(`
+			INSERT INTO pod_cargo_verification (
+				pod_id, barcode, scan_type, scanned_at,
+				scanned_location_lat, scanned_location_lng
+			) VALUES ($1, $2, 'delivery', $3, $4, $5)
+		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
+
+		if err != nil {
+			continue
+		}
+	}
+
+	// Update trip status to completed
+	_, err = h.db.Exec(`
+		UPDATE trips SET 
+			status = 'completed', 
+			actual_end_time = CURRENT_TIMESTAMP,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+	`, req.TripID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update trip status"})
+		return
+	}
+
+	// TODO: Generate PDF asynchronously
+	// go h.generatePODPDF(podID, req.TripID)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Delivery POD created successfully",
+		"pod_id":  podID,
+	})
+}
+
+// GetPODByTrip - Get POD by trip ID
+func (h *PODHandler) GetPODByTrip(c *gin.Context) {
+	tripID := c.Param("trip_id")
+
+	var pod models.ProofOfDelivery
+	err := h.db.QueryRow(`
+		SELECT id, trip_id, loading_photos, loading_timestamp, loading_location_lat,
+			loading_location_lng, loading_notes, delivery_photos, delivery_timestamp,
+			delivery_location_lat, delivery_location_lng, recipient_name, recipient_position,
+			recipient_id_photo, recipient_signature, delivery_notes, driver_id,
+			created_at, updated_at, pod_pdf_url, pdf_generated_at
+		FROM proof_of_delivery 
+		WHERE trip_id = $1
+	`, tripID).Scan(
+		&pod.ID, &pod.TripID, &pod.LoadingPhotos, &pod.LoadingTimestamp,
+		&pod.LoadingLocationLat, &pod.LoadingLocationLng, &pod.LoadingNotes,
+		&pod.DeliveryPhotos, &pod.DeliveryTimestamp, &pod.DeliveryLocationLat,
+		&pod.DeliveryLocationLng, &pod.RecipientName, &pod.RecipientPosition,
+		&pod.RecipientIDPhoto, &pod.RecipientSignature, &pod.DeliveryNotes,
+		&pod.DriverID, &pod.CreatedAt, &pod.UpdatedAt, &pod.PODPdfURL, &pod.PDFGeneratedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "POD not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get POD"})
+		return
+	}
+
+	// Get cargo verifications
+	rows, err := h.db.Query(`
+		SELECT id, pod_id, cargo_id, scan_type, barcode, scanned_at,
+			scanned_location_lat, scanned_location_lng, is_verified, verification_notes
+		FROM pod_cargo_verification 
+		WHERE pod_id = $1
+		ORDER BY scanned_at DESC
+	`, pod.ID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get verifications"})
+		return
+	}
+	defer rows.Close()
+
+	var verifications []models.PODCargoVerification
+	for rows.Next() {
+		var v models.PODCargoVerification
+		err := rows.Scan(
+			&v.ID, &v.PODID, &v.CargoID, &v.ScanType, &v.Barcode,
+			&v.ScannedAt, &v.ScannedLocationLat, &v.ScannedLocationLng,
+			&v.IsVerified, &v.VerificationNotes,
+		)
+		if err != nil {
+			continue
+		}
+		verifications = append(verifications, v)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"pod":                  pod,
+		"cargo_verifications": verifications,
+	})
+}
+
+// GetPODByID - Get POD by ID
+func (h *PODHandler) GetPODByID(c *gin.Context) {
+	podID := c.Param("id")
+
+	var pod models.ProofOfDelivery
+	err := h.db.QueryRow(`
+		SELECT id, trip_id, loading_photos, loading_timestamp, loading_location_lat,
+			loading_location_lng, loading_notes, delivery_photos, delivery_timestamp,
+			delivery_location_lat, delivery_location_lng, recipient_name, recipient_position,
+			recipient_id_photo, recipient_signature, delivery_notes, driver_id,
+			created_at, updated_at, pod_pdf_url, pdf_generated_at
+		FROM proof_of_delivery 
+		WHERE id = $1
+	`, podID).Scan(
+		&pod.ID, &pod.TripID, &pod.LoadingPhotos, &pod.LoadingTimestamp,
+		&pod.LoadingLocationLat, &pod.LoadingLocationLng, &pod.LoadingNotes,
+		&pod.DeliveryPhotos, &pod.DeliveryTimestamp, &pod.DeliveryLocationLat,
+		&pod.DeliveryLocationLng, &pod.RecipientName, &pod.RecipientPosition,
+		&pod.RecipientIDPhoto, &pod.RecipientSignature, &pod.DeliveryNotes,
+		&pod.DriverID, &pod.CreatedAt, &pod.UpdatedAt, &pod.PODPdfURL, &pod.PDFGeneratedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "POD not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get POD"})
+		return
+	}
+
+	c.JSON(http.StatusOK, pod)
+}
+
+// DownloadPODPDF - Download POD PDF
+func (h *PODHandler) DownloadPODPDF(c *gin.Context) {
+	podID := c.Param("id")
+
+	var pdfURL sql.NullString
+	err := h.db.QueryRow(`
+		SELECT pod_pdf_url FROM proof_of_delivery WHERE id = $1
+	`, podID).Scan(&pdfURL)
+
+	if err == sql.ErrNoRows || !pdfURL.Valid || pdfURL.String == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "PDF not found or not generated yet"})
+		return
+	}
+
+	c.Redirect(http.StatusFound, pdfURL.String)
+}
+
+// ListPODs - List all PODs with pagination
+func (h *PODHandler) ListPODs(c *gin.Context) {
+	page := c.DefaultQuery("page", "1")
+	limit := c.DefaultQuery("limit", "20")
+
+	var pods []models.ProofOfDelivery
+	rows, err := h.db.Query(`
+		SELECT id, trip_id, loading_timestamp, delivery_timestamp,
+			recipient_name, driver_id, created_at, pod_pdf_url
+		FROM proof_of_delivery
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET ($2 - 1) * $1
+	`, limit, page)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list PODs"})
+		return
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var pod models.ProofOfDelivery
+		err := rows.Scan(
+			&pod.ID, &pod.TripID, &pod.LoadingTimestamp, &pod.DeliveryTimestamp,
+			&pod.RecipientName, &pod.DriverID, &pod.CreatedAt, &pod.PODPdfURL,
+		)
+		if err != nil {
+			continue
+		}
+		pods = append(pods, pod)
+	}
+
+	c.JSON(http.StatusOK, pods)
+}

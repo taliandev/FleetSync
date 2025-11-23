@@ -229,6 +229,15 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.DELETE("/chat/messages/:message_id", chatHandler.DeleteMessage)
 		protected.GET("/chat/templates", chatHandler.GetTemplates)
 		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "manager"), chatHandler.CreateTemplate)
+
+		// POD (Proof of Delivery) System
+		podHandler := handlers.NewPODHandler(db)
+		protected.POST("/pod/loading", podHandler.CreateLoadingPOD)
+		protected.POST("/pod/delivery", podHandler.CreateDeliveryPOD)
+		protected.GET("/pod/trip/:trip_id", podHandler.GetPODByTrip)
+		protected.GET("/pod/:id", podHandler.GetPODByID)
+		protected.GET("/pod/:id/pdf", podHandler.DownloadPODPDF)
+		protected.GET("/pod", podHandler.ListPODs)
 	}
 
 	// Health check
