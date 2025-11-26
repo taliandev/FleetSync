@@ -182,6 +182,19 @@ export default function DriverTabs() {
 				}}
 			/>
 			<Tabs.Screen
+				name="trips/pod-delivery"
+				options={{
+					href: null,
+				}}
+			/>
+			
+			<Tabs.Screen
+				name="trips/pod-loading"
+				options={{
+					href: null,
+				}}
+			/>
+			<Tabs.Screen
 				name="terms"
 				options={{
 					href: null,

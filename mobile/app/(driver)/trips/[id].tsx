@@ -9,6 +9,8 @@ import { ThemedView } from '@/components/themed-view';
 import { pathDistanceKm } from '@/utils/geo';
 import { FuelStartModal, RefuelModal, FuelEndModal } from '@/components/FuelModals';
 import { TripMapWithRoutes } from '@/components/TripMapWithRoutes';
+import TripStartModal from '@/components/TripStartModal';
+import TripCompleteModal from '@/components/TripCompleteModal';
 
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
@@ -31,6 +33,10 @@ export default function TripDetailScreen() {
 	const [showFuelStartModal, setShowFuelStartModal] = useState(false);
 	const [showRefuelModal, setShowRefuelModal] = useState(false);
 	const [showFuelEndModal, setShowFuelEndModal] = useState(false);
+	
+	// New modal states
+	const [showTripStartModal, setShowTripStartModal] = useState(false);
+	const [showTripCompleteModal, setShowTripCompleteModal] = useState(false);
 
 	const load = async () => {
 		const res = await api.getTrip(id!);
@@ -167,8 +173,8 @@ export default function TripDetailScreen() {
 			return;
 		}
 
-		// Show fuel start modal first
-		setShowFuelStartModal(true);
+		// Show new trip start modal
+		setShowTripStartModal(true);
 	};
 	
 	const handleFuelStart = async (data: any) => {
@@ -280,8 +286,31 @@ export default function TripDetailScreen() {
 	};
 
 	const stopTracking = async () => {
-		// Show fuel end modal first
-		setShowFuelEndModal(true);
+		// Show new trip complete modal
+		setShowTripCompleteModal(true);
+	};
+	
+	const handleTripStartSuccess = () => {
+		setShowTripStartModal(false);
+		// Refresh trip data and start GPS tracking
+		load();
+		startGpsTracking();
+	};
+	
+	const handleTripCompleteSuccess = () => {
+		setShowTripCompleteModal(false);
+		// Stop GPS tracking
+		if (intervalRef.current) {
+			clearInterval(intervalRef.current);
+			intervalRef.current = null;
+		}
+		if (wsRef.current) {
+			wsRef.current.close();
+			wsRef.current = null;
+		}
+		setSending(false);
+		// Navigate back
+		router.replace('/(driver)/trips');
 	};
 	
 	const handleFuelEnd = async (data: any) => {
@@ -627,7 +656,7 @@ export default function TripDetailScreen() {
 								<ThemedText style={styles.btnPrimaryText}>🚀 Bắt đầu chuyến</ThemedText>
 							</TouchableOpacity>
 							<ThemedText style={styles.hint}>
-								Vị trí của bạn sẽ được gửi tự động mỗi 15 giây
+								Ghi nhận nhiên liệu và chứng từ lấy hàng
 							</ThemedText>
 						</>
 					) : null}
@@ -643,7 +672,6 @@ export default function TripDetailScreen() {
 								onPress={async () => {
 									try {
 										console.log('Opening chat for trip:', id);
-										// Get or create chat room for this trip
 										const { useChatStore } = await import('@/store/chat');
 										const room = await useChatStore.getState().fetchRoomForTrip(id!);
 										console.log('Room fetched:', room);
@@ -667,8 +695,14 @@ export default function TripDetailScreen() {
 							>
 								<ThemedText style={styles.btnSecondaryText}>⚠️ Báo sự cố</ThemedText>
 							</TouchableOpacity>
+							<TouchableOpacity 
+								onPress={() => setShowRefuelModal(true)} 
+								style={styles.btnRefuel}
+							>
+								<ThemedText style={styles.btnRefuelText}>⛽ Đổ xăng</ThemedText>
+							</TouchableOpacity>
 							<TouchableOpacity onPress={stopTracking} style={styles.btnSuccess}>
-								<ThemedText style={styles.btnSuccessText}>✓ Kết thúc chuyến</ThemedText>
+								<ThemedText style={styles.btnSuccessText}>✓ Hoàn thành chuyến</ThemedText>
 							</TouchableOpacity>
 							{sending && (
 								<View style={styles.trackingIndicator}>
@@ -697,6 +731,20 @@ export default function TripDetailScreen() {
 				visible={showFuelEndModal}
 				onClose={() => setShowFuelEndModal(false)}
 				onSubmit={handleFuelEnd}
+			/>
+			
+			{/* New Trip Modals */}
+			<TripStartModal
+				visible={showTripStartModal}
+				tripId={id!}
+				onClose={() => setShowTripStartModal(false)}
+				onSuccess={handleTripStartSuccess}
+			/>
+			<TripCompleteModal
+				visible={showTripCompleteModal}
+				tripId={id!}
+				onClose={() => setShowTripCompleteModal(false)}
+				onSuccess={handleTripCompleteSuccess}
 			/>
 		</ThemedView>
 	);
@@ -907,6 +955,32 @@ const styles = StyleSheet.create({
 	},
 	btnTrackText: { 
 		color: '#F2C94C', 
+		fontWeight: '700',
+		fontSize: 15,
+	},
+	btnPOD: {
+		backgroundColor: '#1A1A1A',
+		padding: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+		borderWidth: 1,
+		borderColor: '#3B82F6',
+	},
+	btnPODText: { 
+		color: '#3B82F6', 
+		fontWeight: '700',
+		fontSize: 15,
+	},
+	btnPODDelivery: {
+		backgroundColor: '#1A1A1A',
+		padding: 16,
+		borderRadius: 12,
+		alignItems: 'center',
+		borderWidth: 1,
+		borderColor: '#10B981',
+	},
+	btnPODDeliveryText: { 
+		color: '#10B981', 
 		fontWeight: '700',
 		fontSize: 15,
 	},

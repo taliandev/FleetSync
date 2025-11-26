@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.254:8080/api';
+const BASE_URL = 'http://192.168.1.184:8080/api';
 const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
@@ -17,7 +17,12 @@ export type LoginResponse = {
 
 async function getAuthHeaders() {
 	const token = await AsyncStorage.getItem('auth_token');
-	return token ? { Authorization: `Bearer ${token}` } : {};
+	if (!token) {
+		console.warn('⚠️ No auth token found in AsyncStorage');
+		return {};
+	}
+	console.log('🔑 Auth token found, length:', token.length);
+	return { Authorization: `Bearer ${token}` };
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -30,8 +35,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 	const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
 	if (!res.ok) {
-		const text = await res.text().catch(() => '');
-		throw new Error(text || `Request failed: ${res.status}`);
+		// Try to parse error as JSON first
+		try {
+			const errorData = await res.json();
+			const errorMessage = errorData.error || errorData.message || `Request failed: ${res.status}`;
+			const error: any = new Error(errorMessage);
+			error.response = { data: errorData, status: res.status };
+			throw error;
+		} catch (parseError) {
+			// If JSON parse fails, use text
+			const text = await res.text().catch(() => '');
+			const error: any = new Error(text || `Request failed: ${res.status}`);
+			error.response = { data: { error: text }, status: res.status };
+			throw error;
+		}
 	}
 	return (await res.json()) as T;
 }
@@ -171,6 +188,40 @@ export const api = {
 	},
 	async getTripFuelRecords(tripId: string) {
 		return request<any[]>(`/trips/${tripId}/fuel-records`, { method: 'GET' });
+	},
+	// POD (Proof of Delivery) APIs
+	async createLoadingPOD(payload: {
+		trip_id: string;
+		loading_photos: string[];
+		loading_notes?: string;
+		location_lat: number;
+		location_lng: number;
+		scanned_barcodes?: string[];
+	}) {
+		return request<any>('/pod/loading', {
+			method: 'POST',
+			body: JSON.stringify(payload),
+		});
+	},
+	async createDeliveryPOD(payload: {
+		trip_id: string;
+		delivery_photos: string[];
+		recipient_name: string;
+		recipient_position?: string;
+		recipient_id_photo?: string;
+		recipient_signature: string;
+		delivery_notes?: string;
+		location_lat: number;
+		location_lng: number;
+		scanned_barcodes?: string[];
+	}) {
+		return request<any>('/pod/delivery', {
+			method: 'POST',
+			body: JSON.stringify(payload),
+		});
+	},
+	async getPODByTrip(tripId: string) {
+		return request<any>(`/pod/trip/${tripId}`, { method: 'GET' });
 	},
 	async getDriverStatistics(range?: 'all' | 'month' | 'week') {
 		const query = range ? `?range=${range}` : '';

@@ -253,9 +253,10 @@ const styles = StyleSheet.create({
 	filterTab: {
 		flexDirection: 'row',
 		alignItems: 'center',
+		justifyContent: 'center',
 		gap: 6,
 		paddingHorizontal: 16,
-		paddingVertical: 8,
+		height: 36, // Fixed height
 		borderRadius: 20,
 		backgroundColor: '#1A1A1A',
 		borderWidth: 1,
@@ -276,10 +277,11 @@ const styles = StyleSheet.create({
 	filterBadge: {
 		backgroundColor: '#2D2D2D',
 		paddingHorizontal: 6,
-		paddingVertical: 2,
+		height: 20, // Fixed height for badge
 		borderRadius: 10,
 		minWidth: 20,
 		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	filterBadgeActive: {
 		backgroundColor: '#1A1A1A',
@@ -295,6 +297,7 @@ const styles = StyleSheet.create({
 	list: {
 		padding: 20,
 		paddingTop: 0,
+		marginTop:20
 	},
 	card: {
 		backgroundColor: '#1A1A1A',

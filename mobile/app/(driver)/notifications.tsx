@@ -173,6 +173,8 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
 	container: {
+		marginTop:35,
+		paddingTop:20,
 		flex: 1,
 		backgroundColor: '#0A0A0A',
 	},

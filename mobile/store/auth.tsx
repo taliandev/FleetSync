@@ -26,8 +26,16 @@ export const useAuth = create<AuthStore>((set, get) => ({
 	// Initialize from AsyncStorage
 	initialize: async () => {
 		try {
+			console.log('🔄 Initializing auth from AsyncStorage...');
 			const stored = await AsyncStorage.getItem('auth_token');
 			const userJson = await AsyncStorage.getItem('auth_user');
+			
+			if (stored) {
+				console.log('✅ Token found in AsyncStorage');
+				console.log('Token preview:', stored.substring(0, 50) + '...');
+			} else {
+				console.log('⚠️ No token found in AsyncStorage');
+			}
 			
 			set({
 				token: stored || null,
@@ -35,7 +43,7 @@ export const useAuth = create<AuthStore>((set, get) => ({
 				loading: false,
 			});
 		} catch (error) {
-			console.error('Failed to initialize auth:', error);
+			console.error('❌ Failed to initialize auth:', error);
 			set({ loading: false });
 		}
 	},
@@ -43,19 +51,28 @@ export const useAuth = create<AuthStore>((set, get) => ({
 	// Sign in
 	signIn: async (email: string, password: string) => {
 		try {
+			console.log('🔐 Signing in...');
 			const res = await api.login(email, password);
+			
+			console.log('✅ Login successful, saving token...');
+			console.log('Token preview:', res.token.substring(0, 50) + '...');
+			console.log('User:', res.user.email, res.user.role);
 			
 			// Save to AsyncStorage
 			await AsyncStorage.setItem('auth_token', res.token);
 			await AsyncStorage.setItem('auth_user', JSON.stringify(res.user));
+			
+			console.log('✅ Token saved to AsyncStorage');
 			
 			// Update state
 			set({
 				token: res.token,
 				user: res.user,
 			});
+			
+			console.log('✅ Auth state updated');
 		} catch (error) {
-			console.error('Sign in failed:', error);
+			console.error('❌ Sign in failed:', error);
 			throw error;
 		}
 	},

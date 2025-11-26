@@ -43,6 +43,8 @@ interface SOSState {
   sosActive: boolean;
   sosCountdown: number;
   sosType: 'manual' | 'auto_crash' | null;
+  sosSent: boolean; // Track if SOS was already sent
+  lastSOSTime: number | null; // Timestamp of last SOS
   
   // Emergency contacts
   emergencyContacts: any[];
@@ -65,6 +67,7 @@ interface SOSState {
 let locationSubscription: any = null;
 let accelerometerSubscription: any = null;
 let countdownInterval: any = null;
+const SOS_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes cooldown between SOS
 
 const useSOS = create<SOSState>((set, get) => ({
   currentLocation: null,
@@ -74,6 +77,8 @@ const useSOS = create<SOSState>((set, get) => ({
   sosActive: false,
   sosCountdown: 0,
   sosType: null,
+  sosSent: false,
+  lastSOSTime: null,
   emergencyContacts: [],
 
   startLocationTracking: async () => {
@@ -155,12 +160,23 @@ const useSOS = create<SOSState>((set, get) => ({
         // Detect crash: sudden high G-force
         if (gForce > CRASH_THRESHOLD_G) {
           const state = get();
+          const now = Date.now();
           
-          // Only trigger if not already in SOS mode
-          if (!state.sosActive) {
+          // Check cooldown: only trigger if:
+          // 1. Not already in SOS mode
+          // 2. Haven't sent SOS recently (within cooldown period)
+          const canTrigger = !state.sosActive && 
+                            (!state.lastSOSTime || (now - state.lastSOSTime) > SOS_COOLDOWN_MS);
+          
+          if (canTrigger) {
             console.log(`🚨 CRASH DETECTED! G-force: ${gForce.toFixed(2)}G`);
             console.log(`⚡ Speed change: ${speedChange.toFixed(2)}`);
             state.triggerAutoCrashSOS(gForce, speedChange);
+          } else if (state.sosActive) {
+            console.log(`⏸️ SOS already active, ignoring additional impacts`);
+          } else if (state.lastSOSTime) {
+            const timeSinceLastSOS = Math.floor((now - state.lastSOSTime) / 1000);
+            console.log(`⏳ SOS cooldown active (${timeSinceLastSOS}s ago, need ${SOS_COOLDOWN_MS/1000}s)`);
           }
         }
       });
@@ -192,31 +208,43 @@ const useSOS = create<SOSState>((set, get) => ({
     }
 
     try {
+      console.log('📱 Sending manual SOS...');
+      
       await api.post('/sos', {
         ...state.currentLocation,
         sos_type: 'manual',
         driver_note: note,
       });
 
-      set({ sosActive: true, sosType: 'manual' });
+      console.log('✅ Manual SOS sent successfully');
+      
+      set({ 
+        sosActive: true, 
+        sosType: 'manual',
+        sosSent: true,
+        lastSOSTime: Date.now()
+      });
       
       // Reset after 5 seconds
       setTimeout(() => {
         set({ sosActive: false, sosType: null });
       }, 5000);
     } catch (error) {
-      console.error('Failed to send SOS:', error);
+      console.error('❌ Failed to send manual SOS:', error);
     }
   },
 
   triggerAutoCrashSOS: async (gForce: number, speedChange: number) => {
     const state = get();
     
+    console.log('🚨 Starting SOS countdown...');
+    
     // Start countdown
     set({ 
       sosActive: true, 
       sosType: 'auto_crash',
-      sosCountdown: COUNTDOWN_SECONDS 
+      sosCountdown: COUNTDOWN_SECONDS,
+      sosSent: false // Reset flag at start of countdown
     });
 
     // Countdown timer
@@ -225,14 +253,27 @@ const useSOS = create<SOSState>((set, get) => ({
       const newCountdown = currentState.sosCountdown - 1;
       
       if (newCountdown <= 0) {
-        // Send SOS
-        if (currentState.currentLocation) {
+        console.log('⏰ Countdown finished, sending SOS...');
+        
+        // Send SOS only once
+        if (currentState.currentLocation && !currentState.sosSent) {
           api.post('/sos', {
             ...currentState.currentLocation,
             sos_type: 'auto_crash',
             impact_g_force: gForce,
             speed_change: speedChange,
-          }).catch(console.error);
+          })
+          .then(() => {
+            console.log('✅ SOS sent successfully');
+            // Mark as sent and record timestamp
+            set({ 
+              sosSent: true,
+              lastSOSTime: Date.now()
+            });
+          })
+          .catch((error) => {
+            console.error('❌ Failed to send SOS:', error);
+          });
         }
         
         if (countdownInterval) {
@@ -240,7 +281,13 @@ const useSOS = create<SOSState>((set, get) => ({
           countdownInterval = null;
         }
         
+        // Keep sosActive true for a bit to show confirmation
         set({ sosCountdown: 0 });
+        
+        // Reset sosActive after 5 seconds
+        setTimeout(() => {
+          set({ sosActive: false, sosType: null });
+        }, 5000);
       } else {
         set({ sosCountdown: newCountdown });
       }
@@ -248,14 +295,18 @@ const useSOS = create<SOSState>((set, get) => ({
   },
 
   cancelSOS: () => {
+    console.log('✋ User confirmed safety - SOS cancelled');
+    
     if (countdownInterval) {
       clearInterval(countdownInterval as any);
       countdownInterval = null;
     }
+    
     set({ 
       sosActive: false, 
       sosType: null,
-      sosCountdown: 0 
+      sosCountdown: 0,
+      sosSent: false // Reset flag when user cancels
     });
   },
 

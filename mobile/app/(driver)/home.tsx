@@ -64,8 +64,14 @@ export default function DriverHome() {
 				return;
 			}
 			setTrip(t);
-			const gps = await api.getTripLocations(t.id);
-			setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+			
+			// Only load GPS points if trip is in progress
+			if (t.status === 'in_progress') {
+				const gps = await api.getTripLocations(t.id);
+				setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+			} else {
+				setPoints([]);
+			}
 		} catch (error) {
 			console.error('Failed to load trip:', error);
 		} finally {
@@ -99,7 +105,9 @@ export default function DriverHome() {
 	);
 
 	useEffect(() => {
-		if (!trip) return;
+		// Only poll GPS if trip is in progress
+		if (!trip || trip.status !== 'in_progress') return;
+		
 		timerRef.current = setInterval(async () => {
 			const gps = await api.getTripLocations(trip.id);
 			setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
@@ -107,7 +115,7 @@ export default function DriverHome() {
 		return () => {
 			if (timerRef.current) clearInterval(timerRef.current as any);
 		};
-	}, [trip]);
+	}, [trip?.id, trip?.status]);
 
 	const onRefresh = () => {
 		setRefreshing(true);
@@ -700,6 +708,7 @@ const styles = StyleSheet.create({
 		gap: 16,
 	},
 	emptyIcon: {
+		padding:64,
 		fontSize: 64,
 	},
 	emptyTitle: {

@@ -215,6 +215,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
 	container: {
+		marginTop:35,
 		flex: 1,
 		backgroundColor: '#0A0A0A',
 	},

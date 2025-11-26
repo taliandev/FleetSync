@@ -47,6 +47,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	productHandler := &handlers.ProductHandler{DB: db}
 	inventoryHandler := &handlers.InventoryHandler{DB: db}
 	sosHandler := &handlers.SOSHandler{DB: db}
+	routeOptimizationHandler := &handlers.RouteOptimizationHandler{DB: db}
 
 	// Public routes
 	api := r.Group("/api")
@@ -110,6 +111,12 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/routes", auth.RoleMiddleware("admin", "manager"), routeHandler.CreateRoute)
 		protected.PUT("/routes/:id", auth.RoleMiddleware("admin", "manager"), routeHandler.UpdateRoute)
 		protected.DELETE("/routes/:id", auth.RoleMiddleware("admin", "manager"), routeHandler.DeleteRoute)
+		
+		// Route Optimization (Manager only)
+		protected.POST("/routes/optimize", auth.RoleMiddleware("admin", "manager"), routeOptimizationHandler.OptimizeRoute)
+		protected.POST("/routes/compare", auth.RoleMiddleware("admin", "manager"), routeOptimizationHandler.CompareRoutes)
+		protected.GET("/routes/:id/alternatives", auth.RoleMiddleware("admin", "manager"), routeOptimizationHandler.GetAlternativeRoutes)
+		protected.POST("/routes/:id/apply-optimization", auth.RoleMiddleware("admin", "manager"), routeOptimizationHandler.ApplyOptimization)
 
 		// Incidents
 		protected.POST("/incidents", incidentHandler.CreateIncident)

@@ -106,9 +106,16 @@ export default function TrackScreen() {
 				console.log('Track screen - Selected trip:', t?.id, t?.status);
 				
 				setTrip(t);
-				const gps = await api.getTripLocations(t.id);
-				console.log('Track screen - GPS points:', gps.length);
-				setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+				
+				// Only load GPS points if trip is in progress
+				if (t.status === 'in_progress') {
+					const gps = await api.getTripLocations(t.id);
+					console.log('Track screen - GPS points:', gps.length);
+					setPoints(gps.map((g) => ({ latitude: g.latitude, longitude: g.longitude, timestamp: g.created_at })));
+				} else {
+					console.log('Track screen - Trip not in progress, no GPS data');
+					setPoints([]);
+				}
 			} else {
 				setTrip(null);
 				setPoints([]);
@@ -229,7 +236,8 @@ export default function TrackScreen() {
 	};
 
 	useEffect(() => {
-		if (!trip) return;
+		// Only track GPS if trip is in progress
+		if (!trip || trip.status !== 'in_progress') return;
 		sendRef.current = setInterval(async () => {
 			try {
 				let pos;
@@ -273,7 +281,7 @@ export default function TrackScreen() {
 			if (sendRef.current) clearInterval(sendRef.current as any);
 			if (pollRef.current) clearInterval(pollRef.current as any);
 		};
-	}, [trip, useMockGPS]);
+	}, [trip?.id, trip?.status, useMockGPS]);
 
 	if (!trip) {
 		return (

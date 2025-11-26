@@ -24,19 +24,62 @@ func NewPODHandler(db *sql.DB) *PODHandler {
 func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 	var req models.CreateLoadingPODRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
 		return
 	}
 
-	userID := c.GetString("user_id")
-	driverID, err := uuid.Parse(userID)
+	// Parse trip_id from string to UUID
+	tripID, err := uuid.Parse(req.TripID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid trip_id format",
+			"trip_id": req.TripID,
+		})
+		return
+	}
+
+	// Get user_id from context (same as fuel handler)
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "User ID not found in context. Please ensure you are authenticated.",
+		})
+		return
+	}
+
+	// Type assert to UUID
+	userUUID, ok := userID.(uuid.UUID)
+	if !ok {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Invalid user ID type in context",
+		})
+		return
+	}
+
+	// Get driver record ID from user_id (same as fuel handler)
+	var driverID uuid.UUID
+	err = h.db.QueryRow(`
+		SELECT id FROM drivers WHERE user_id = $1
+	`, userUUID).Scan(&driverID)
+	
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "Driver record not found for this user",
+		})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to get driver record: " + err.Error(),
+		})
 		return
 	}
 
 	// Create or update POD record
 	var podID uuid.UUID
+	
+	
+	
 	err = h.db.QueryRow(`
 		INSERT INTO proof_of_delivery (
 			trip_id, driver_id, loading_photos, loading_timestamp,
@@ -50,13 +93,14 @@ func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 			loading_notes = EXCLUDED.loading_notes,
 			updated_at = CURRENT_TIMESTAMP
 		RETURNING id
-	`, req.TripID, driverID, pq.Array(req.LoadingPhotos), time.Now(),
+	`, tripID, driverID, pq.Array(req.LoadingPhotos), time.Now(),
 		req.LocationLat, req.LocationLng, req.LoadingNotes).Scan(&podID)
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create loading POD: " + err.Error()})
 		return
 	}
+	
 
 	// Save scanned barcodes
 	for _, barcode := range req.ScannedBarcodes {
@@ -83,13 +127,23 @@ func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 	var req models.CreateDeliveryPODRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		return
+	}
+
+	// Parse trip_id from string to UUID
+	tripID, err := uuid.Parse(req.TripID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid trip_id format",
+			"trip_id": req.TripID,
+		})
 		return
 	}
 
 	// Update POD with delivery info
 	var podID uuid.UUID
-	err := h.db.QueryRow(`
+	err = h.db.QueryRow(`
 		UPDATE proof_of_delivery SET
 			delivery_photos = $1,
 			delivery_timestamp = $2,
@@ -107,7 +161,7 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 		req.LocationLat, req.LocationLng,
 		req.RecipientName, req.RecipientPosition,
 		req.RecipientIDPhoto, req.RecipientSignature,
-		req.DeliveryNotes, req.TripID).Scan(&podID)
+		req.DeliveryNotes, tripID).Scan(&podID)
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create delivery POD: " + err.Error()})
@@ -135,7 +189,7 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 			actual_end_time = CURRENT_TIMESTAMP,
 			updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-	`, req.TripID)
+	`, tripID)
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update trip status"})

@@ -46,18 +46,18 @@ type PODCargoVerification struct {
 
 // Request DTOs
 type CreateLoadingPODRequest struct {
-	TripID          uuid.UUID `json:"trip_id" binding:"required"`
-	LoadingPhotos   []string  `json:"loading_photos"`
-	LoadingNotes    string    `json:"loading_notes"`
-	LocationLat     float64   `json:"location_lat"`
-	LocationLng     float64   `json:"location_lng"`
-	ScannedBarcodes []string  `json:"scanned_barcodes"`
+	TripID          string   `json:"trip_id" binding:"required"`
+	LoadingPhotos   []string `json:"loading_photos"`
+	LoadingNotes    string   `json:"loading_notes"`
+	LocationLat     float64  `json:"location_lat"`
+	LocationLng     float64  `json:"location_lng"`
+	ScannedBarcodes []string `json:"scanned_barcodes"`
 }
 
 type CreateDeliveryPODRequest struct {
-	TripID             uuid.UUID `json:"trip_id" binding:"required"`
-	DeliveryPhotos     []string  `json:"delivery_photos" binding:"required"`
-	RecipientName      string    `json:"recipient_name" binding:"required"`
+	TripID             string   `json:"trip_id" binding:"required"`
+	DeliveryPhotos     []string `json:"delivery_photos" binding:"required"`
+	RecipientName      string   `json:"recipient_name" binding:"required"`
 	RecipientPosition  string    `json:"recipient_position"`
 	RecipientIDPhoto   string    `json:"recipient_id_photo"`
 	RecipientSignature string    `json:"recipient_signature" binding:"required"`

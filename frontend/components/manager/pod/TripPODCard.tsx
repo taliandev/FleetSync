@@ -155,7 +155,7 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
                     <span>{pod.loading_photos.length} ảnh</span>
                   </div>
                 )}
-                {cargo_verifications.filter(v => v.scan_type === 'loading').length > 0 && (
+                {cargo_verifications && cargo_verifications.filter(v => v.scan_type === 'loading').length > 0 && (
                   <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
                     <Package className="w-3 h-3" />
                     <span>{cargo_verifications.filter(v => v.scan_type === 'loading').length} đã quét</span>
