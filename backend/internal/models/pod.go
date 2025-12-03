@@ -15,15 +15,26 @@ type ProofOfDelivery struct {
 	LoadingLocationLat  *float64       `json:"loading_location_lat" db:"loading_location_lat"`
 	LoadingLocationLng  *float64       `json:"loading_location_lng" db:"loading_location_lng"`
 	LoadingNotes        *string        `json:"loading_notes" db:"loading_notes"`
+	// Sender (Warehouse Export Staff) Info
+	SenderName          *string        `json:"sender_name" db:"sender_name"`
+	SenderPosition      *string        `json:"sender_position" db:"sender_position"`
+	SenderIDPhoto       *string        `json:"sender_id_photo" db:"sender_id_photo"`
+	SenderSignature     *string        `json:"sender_signature" db:"sender_signature"`
+	// Driver (Receiving Cargo) Info
+	DriverIDPhoto       *string        `json:"driver_id_photo" db:"driver_id_photo"`
+	DriverSignature     *string        `json:"driver_signature" db:"driver_signature"`
+	// Delivery Info
 	DeliveryPhotos      pq.StringArray `json:"delivery_photos" db:"delivery_photos"`
 	DeliveryTimestamp   *time.Time     `json:"delivery_timestamp" db:"delivery_timestamp"`
 	DeliveryLocationLat *float64       `json:"delivery_location_lat" db:"delivery_location_lat"`
 	DeliveryLocationLng *float64       `json:"delivery_location_lng" db:"delivery_location_lng"`
+	// Recipient (Warehouse Import Staff) Info
 	RecipientName       *string        `json:"recipient_name" db:"recipient_name"`
 	RecipientPosition   *string        `json:"recipient_position" db:"recipient_position"`
 	RecipientIDPhoto    *string        `json:"recipient_id_photo" db:"recipient_id_photo"`
 	RecipientSignature  *string        `json:"recipient_signature" db:"recipient_signature"`
 	DeliveryNotes       *string        `json:"delivery_notes" db:"delivery_notes"`
+	// Metadata
 	DriverID            uuid.UUID      `json:"driver_id" db:"driver_id"`
 	CreatedAt           time.Time      `json:"created_at" db:"created_at"`
 	UpdatedAt           time.Time      `json:"updated_at" db:"updated_at"`
@@ -49,6 +60,15 @@ type CreateLoadingPODRequest struct {
 	TripID          string   `json:"trip_id" binding:"required"`
 	LoadingPhotos   []string `json:"loading_photos"`
 	LoadingNotes    string   `json:"loading_notes"`
+	// Sender (Warehouse Export Staff) Info
+	SenderName      string   `json:"sender_name" binding:"required"`
+	SenderPosition  string   `json:"sender_position"`
+	SenderIDPhoto   string   `json:"sender_id_photo"`
+	SenderSignature string   `json:"sender_signature"` // Validate in handler
+	// Driver (Receiving Cargo) Info
+	DriverIDPhoto   string   `json:"driver_id_photo"`   // Validate in handler
+	DriverSignature string   `json:"driver_signature"`  // Validate in handler
+	// Location
 	LocationLat     float64  `json:"location_lat"`
 	LocationLng     float64  `json:"location_lng"`
 	ScannedBarcodes []string `json:"scanned_barcodes"`

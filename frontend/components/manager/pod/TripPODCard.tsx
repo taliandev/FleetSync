@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { podService } from '@/services/podService';
-import { PODResponse } from '@/types/pod';
+import { getPODByTrip } from '@/lib/api';
 import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
 import { CheckCircle, Clock, Package, FileText, Image, MapPin, User, Eye } from 'lucide-react';
@@ -13,7 +12,7 @@ interface TripPODCardProps {
 }
 
 export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps) {
-  const [podData, setPodData] = useState<PODResponse | null>(null);
+  const [podData, setPodData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -25,7 +24,7 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
     try {
       setLoading(true);
       setError(false);
-      const data = await podService.getPODByTrip(tripId);
+      const data = await getPODByTrip(tripId);
       setPodData(data);
     } catch (err: any) {
       if (err.response?.status !== 404) {
@@ -131,7 +130,7 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
           <div className="flex items-center gap-2">
             <div className={`w-2 h-2 rounded-full ${pod.loading_timestamp ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}></div>
             <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
-              Trước khi lấy hàng
+              Lấy hàng
             </h4>
           </div>
           {pod.loading_timestamp ? (
@@ -148,6 +147,13 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
                   <span>{pod.loading_location_lat.toFixed(6)}, {pod.loading_location_lng.toFixed(6)}</span>
                 </div>
               )}
+              {pod.sender_name && (
+                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                  <User className="w-3 h-3" />
+                  <span>Quản lý kho: {pod.sender_name}</span>
+                  {pod.sender_position && <span className="text-gray-400">• {pod.sender_position}</span>}
+                </div>
+              )}
               <div className="flex items-center gap-3 text-xs">
                 {pod.loading_photos && pod.loading_photos.length > 0 && (
                   <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
@@ -155,10 +161,10 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
                     <span>{pod.loading_photos.length} ảnh</span>
                   </div>
                 )}
-                {cargo_verifications && cargo_verifications.filter(v => v.scan_type === 'loading').length > 0 && (
+                {cargo_verifications && cargo_verifications.filter((v: any) => v.scan_type === 'loading').length > 0 && (
                   <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
                     <Package className="w-3 h-3" />
-                    <span>{cargo_verifications.filter(v => v.scan_type === 'loading').length} đã quét</span>
+                    <span>{cargo_verifications.filter((v: any) => v.scan_type === 'loading').length} đã quét</span>
                   </div>
                 )}
               </div>
@@ -176,7 +182,7 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
           <div className="flex items-center gap-2">
             <div className={`w-2 h-2 rounded-full ${pod.delivery_timestamp ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}></div>
             <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider">
-              Sau khi giao hàng
+              Giao hàng
             </h4>
           </div>
           {pod.delivery_timestamp ? (
@@ -190,7 +196,7 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
               {pod.recipient_name && (
                 <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
                   <User className="w-3 h-3" />
-                  <span>{pod.recipient_name}</span>
+                  <span>Người nhận: {pod.recipient_name}</span>
                   {pod.recipient_position && <span className="text-gray-400">• {pod.recipient_position}</span>}
                 </div>
               )}
@@ -220,13 +226,15 @@ export default function TripPODCard({ tripId, onViewDetails }: TripPODCardProps)
         <div className="text-xs text-gray-600 dark:text-gray-400">
           Tạo lúc: {format(new Date(pod.created_at), 'dd/MM/yyyy HH:mm', { locale: vi })}
         </div>
-        <button
-          onClick={onViewDetails}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition"
-        >
-          <Eye className="w-4 h-4" />
-          Xem chi tiết
-        </button>
+        {onViewDetails && (
+          <button
+            onClick={onViewDetails}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition"
+          >
+            <Eye className="w-4 h-4" />
+            Xem chi tiết
+          </button>
+        )}
       </div>
     </div>
   );

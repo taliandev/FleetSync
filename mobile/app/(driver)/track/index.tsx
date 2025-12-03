@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { api } from '@/lib/api';
 // eslint-disable-next-line import/no-unresolved
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { pathDistanceKm } from '@/utils/geo';
 import { NavigationMap } from '@/components/NavigationMap';
 import { getNextMockLocation, playMockGPS, pauseMockGPS } from '@/utils/mock-gps';
@@ -358,7 +359,6 @@ export default function TrackScreen() {
 						</TouchableOpacity>
 					)}
 					
-					{/* Follow User Button - Only for active trips */}
 					{isActiveTrip && (
 						<TouchableOpacity 
 							style={[styles.followBtn, followUser && styles.followBtnActive]}
@@ -374,7 +374,11 @@ export default function TrackScreen() {
 								}
 							}}
 						>
-							<ThemedText style={styles.followBtnText}>📍</ThemedText>
+							<Ionicons 
+								name={followUser ? "locate" : "locate-outline"} 
+								size={24} 
+								color={followUser ? "#1A1A1A" : "#FFFFFF"} 
+							/>
 						</TouchableOpacity>
 					)}
 
@@ -474,10 +478,12 @@ export default function TrackScreen() {
 
 const styles = StyleSheet.create({
 	screen: {
+		
 		flex: 1,
 		backgroundColor: '#050505',
 	},
 	header: {
+		marginTop:16,
 		paddingTop: 16,
 		paddingHorizontal: 20,
 		paddingBottom: 12,

@@ -495,9 +495,12 @@ func (h *FuelHandler) EndTripFuel(c *gin.Context) {
 
 // GetTripFuelSummary - Get fuel summary for a trip
 func (h *FuelHandler) GetTripFuelSummary(c *gin.Context) {
+	fmt.Printf("\n[FUEL] GetTripFuelSummary called for trip: %s\n", c.Param("id"))
+	
 	tripID := c.Param("id")
 	tripUUID, err := uuid.Parse(tripID)
 	if err != nil {
+		fmt.Printf("[FUEL] ❌ Invalid trip ID format: %s\n", tripID)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid trip ID"})
 		return
 	}
@@ -526,13 +529,22 @@ func (h *FuelHandler) GetTripFuelSummary(c *gin.Context) {
 	)
 
 	if err == sql.ErrNoRows {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Fuel summary not found"})
+		// Trip hasn't started yet, return empty summary
+		fmt.Printf("[FUEL] ℹ️  No fuel summary found (trip not started yet)\n")
+		c.JSON(http.StatusOK, gin.H{
+			"summary": nil,
+			"refuels": []interface{}{},
+			"message": "Trip not started yet",
+		})
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		fmt.Printf("[FUEL] ❌ Database error: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error", "details": err.Error()})
 		return
 	}
+	
+	fmt.Printf("[FUEL] ✅ Fuel summary found\n")
 
 	// Get refuel records
 	rows, err := h.DB.Query(`

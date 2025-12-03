@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getTrips, getVehicles, getWarehouses, getUsers, cancelTrip } from '@/lib/api'
+import { getTrips, getVehicles, getWarehouses, getUsers, cancelTrip, downloadTripReport } from '@/lib/api'
 import { useRouter } from 'next/navigation'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
@@ -67,6 +67,17 @@ export default function ManagerTripsPage() {
       setTrips(data)
     } catch (error) {
       console.error('Failed to load trips:', error)
+    }
+  }
+
+  const handleDownloadReport = async (tripId: string, tripCode: string) => {
+    try {
+      success(`Đang tạo báo cáo cho chuyến ${tripCode}...`)
+      await downloadTripReport(tripId)
+      success(`Báo cáo PDF đã được tải xuống!`)
+    } catch (err: any) {
+      console.error('Failed to download report:', err)
+      error(err.response?.data?.error || 'Không thể tải báo cáo')
     }
   }
 
@@ -345,21 +356,10 @@ export default function ManagerTripsPage() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
-                              // Generate simple report
-                              const reportData = {
-                                trip_code: trip.trip_code,
-                                vehicle: getVehiclePlate(trip),
-                                driver: getDriverName(trip),
-                                route: `${getWarehouseName(trip.origin_warehouse_id)} → ${getWarehouseName(trip.destination_warehouse_id)}`,
-                                start_time: trip.actual_start_time || trip.scheduled_start_time,
-                                end_time: trip.actual_end_time || trip.scheduled_end_time,
-                                status: 'Hoàn thành'
-                              }
-                              console.log('Trip Report:', reportData)
-                              alert(`Báo cáo chuyến ${trip.trip_code}\n\nXe: ${reportData.vehicle}\nTài xế: ${reportData.driver}\nTuyến: ${reportData.route}\n\n(Chức năng xuất PDF/Excel đang được phát triển)`)
+                              handleDownloadReport(trip.id, trip.trip_code)
                             }}
                             className="p-1.5 text-blue-500 hover:text-blue-400 transition-colors"
-                            title="Xuất báo cáo"
+                            title="Xuất báo cáo PDF"
                           >
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />

@@ -336,6 +336,11 @@ export const deleteWarehouse = async (id: string) => {
   return response.data
 }
 
+export const getWarehouseStats = async (id: string) => {
+  const response = await api.get(`/warehouses/${id}/stats`)
+  return response.data
+}
+
 // Routes API
 export const getRoutes = async (params?: { status?: string; route_type?: string }) => {
   const response = await api.get('/routes', { params })
@@ -759,6 +764,39 @@ export const apiClient = {
     return response.data;
   },
 };
+
+// Reports API
+export const getTripReportData = async (tripId: string) => {
+  const response = await api.get(`/reports/trip/${tripId}/data`)
+  return response.data
+}
+
+export const downloadTripReport = async (tripId: string) => {
+  const token = localStorage.getItem('token') || ''
+  const url = `${API_URL}/reports/trip/${tripId}?token=${token}`
+  window.open(url, '_blank')
+}
+
+export const listReports = async () => {
+  const response = await api.get('/reports')
+  return response.data
+}
+
+export const generateBatchReports = async (tripIds: string[]) => {
+  const response = await api.post('/reports/batch', { trip_ids: tripIds })
+  return response.data
+}
+
+// POD API
+export const getPODByTrip = async (tripId: string) => {
+  const response = await api.get(`/pod/trip/${tripId}`)
+  return response.data
+}
+
+export const getPODById = async (podId: string) => {
+  const response = await api.get(`/pod/${podId}`)
+  return response.data
+}
 
 // Export api for use in SOS pages
 export { api };

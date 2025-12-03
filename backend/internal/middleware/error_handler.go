@@ -20,7 +20,7 @@ func ErrorHandler() gin.HandlerFunc {
 				stack := string(debug.Stack())
 				log.Printf("[PANIC] %v\n%s", err, stack)
 
-				// Trả về error chi tiết nếu dev mode
+				
 				if isDev {
 					c.JSON(500, gin.H{
 						"error":       fmt.Sprintf("%v", err),
@@ -45,7 +45,6 @@ func ErrorHandler() gin.HandlerFunc {
 				log.Printf("[ERROR] %s %s - %v", c.Request.Method, c.Request.URL.Path, e.Err)
 			}
 
-			// Trả về error chi tiết nếu dev mode
 			if isDev && c.Writer.Status() >= 400 {
 				lastError := c.Errors.Last()
 				if lastError != nil {

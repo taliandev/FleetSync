@@ -1268,20 +1268,30 @@ func RunMigrations(db *sql.DB) error {
 		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
 		trip_id UUID NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
 		
-		-- Before Loading (At Warehouse)
+		-- Before Loading (At Warehouse Export)
 		loading_photos TEXT[], -- Array of image URLs
 		loading_timestamp TIMESTAMP,
 		loading_location_lat DECIMAL(10, 8),
 		loading_location_lng DECIMAL(11, 8),
 		loading_notes TEXT,
 		
-		-- After Delivery
+		-- Sender (Warehouse Export Staff) Information
+		sender_name VARCHAR(255),
+		sender_position VARCHAR(255),
+		sender_id_photo TEXT, -- CCCD photo URL
+		sender_signature TEXT, -- Signature from warehouse/sender staff
+		
+		-- Driver (Receiving Cargo) Information
+		driver_id_photo TEXT, -- Driver CCCD when receiving cargo
+		driver_signature TEXT, -- Driver signature when receiving cargo
+		
+		-- After Delivery (At Warehouse Import)
 		delivery_photos TEXT[], -- Array of image URLs
 		delivery_timestamp TIMESTAMP,
 		delivery_location_lat DECIMAL(10, 8),
 		delivery_location_lng DECIMAL(11, 8),
 		
-		-- Recipient Information
+		-- Recipient (Warehouse Import Staff) Information
 		recipient_name VARCHAR(255),
 		recipient_position VARCHAR(255),
 		recipient_id_photo TEXT, -- CCCD photo URL
@@ -1300,6 +1310,14 @@ func RunMigrations(db *sql.DB) error {
 		-- Constraints
 		UNIQUE(trip_id)
 	);
+	
+	-- Add new columns if not exists (for existing databases)
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_name VARCHAR(255);
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_position VARCHAR(255);
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_id_photo TEXT;
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_signature TEXT;
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS driver_id_photo TEXT;
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS driver_signature TEXT;
 	
 	-- Cargo Items Verification (QR/Barcode Scanning)
 	CREATE TABLE IF NOT EXISTS pod_cargo_verification (
@@ -1338,8 +1356,229 @@ func RunMigrations(db *sql.DB) error {
 	COMMENT ON TABLE proof_of_delivery IS 'Proof of Delivery records with photos, signatures, and GPS';
 	COMMENT ON TABLE pod_cargo_verification IS 'QR/Barcode scanning verification for cargo items';
 	COMMENT ON COLUMN proof_of_delivery.loading_photos IS 'Photos taken at warehouse before loading';
+	COMMENT ON COLUMN proof_of_delivery.sender_name IS 'Name of warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.sender_position IS 'Position of warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.sender_id_photo IS 'ID photo of warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.sender_signature IS 'Digital signature from warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.driver_id_photo IS 'Driver ID photo when receiving cargo';
+	COMMENT ON COLUMN proof_of_delivery.driver_signature IS 'Driver signature when receiving cargo';
 	COMMENT ON COLUMN proof_of_delivery.delivery_photos IS 'Photos taken at delivery location';
-	COMMENT ON COLUMN proof_of_delivery.recipient_signature IS 'Digital signature from recipient';
+	COMMENT ON COLUMN proof_of_delivery.recipient_name IS 'Name of warehouse import staff';
+	COMMENT ON COLUMN proof_of_delivery.recipient_position IS 'Position of warehouse import staff';
+	COMMENT ON COLUMN proof_of_delivery.recipient_id_photo IS 'ID photo of warehouse import staff';
+	COMMENT ON COLUMN proof_of_delivery.recipient_signature IS 'Digital signature from warehouse import staff';
+
+	-- ============================================
+	-- Migration 018: Route Optimization System
+	-- ============================================
+
+	-- Route Waypoints (Multi-stop support)
+	CREATE TABLE IF NOT EXISTS route_waypoints (
+		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		route_id UUID NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+		
+		-- Waypoint details
+		sequence_order INTEGER NOT NULL,
+		location_name VARCHAR(255) NOT NULL,
+		latitude DECIMAL(10, 8) NOT NULL,
+		longitude DECIMAL(11, 8) NOT NULL,
+		
+		-- Stop details
+		stop_type VARCHAR(20) NOT NULL CHECK (stop_type IN ('pickup', 'delivery', 'rest', 'fuel', 'checkpoint')),
+		estimated_duration INTEGER,
+		notes TEXT,
+		
+		-- Constraints
+		arrival_time_window_start TIMESTAMP,
+		arrival_time_window_end TIMESTAMP,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Route Optimization Results
+	CREATE TABLE IF NOT EXISTS route_optimizations (
+		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		route_id UUID NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+		
+		-- Optimization parameters
+		optimization_type VARCHAR(20) NOT NULL CHECK (optimization_type IN ('fastest', 'shortest', 'cheapest', 'balanced')),
+		
+		-- Results
+		total_distance DECIMAL(10, 2) NOT NULL,
+		total_duration INTEGER NOT NULL,
+		estimated_fuel_cost DECIMAL(10, 2),
+		estimated_toll_cost DECIMAL(10, 2),
+		total_cost DECIMAL(10, 2),
+		
+		-- Route data
+		polyline TEXT NOT NULL,
+		waypoints_order JSONB NOT NULL,
+		
+		-- Traffic data
+		traffic_level VARCHAR(20),
+		traffic_delay_minutes INTEGER DEFAULT 0,
+		
+		-- Metadata
+		calculated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		is_active BOOLEAN DEFAULT FALSE,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Alternative Routes
+	CREATE TABLE IF NOT EXISTS alternative_routes (
+		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		original_route_id UUID NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+		optimization_id UUID REFERENCES route_optimizations(id) ON DELETE CASCADE,
+		
+		-- Alternative route details
+		route_name VARCHAR(255) NOT NULL,
+		description TEXT,
+		
+		-- Metrics
+		distance DECIMAL(10, 2) NOT NULL,
+		duration INTEGER NOT NULL,
+		estimated_cost DECIMAL(10, 2),
+		
+		-- Comparison with original
+		distance_difference DECIMAL(10, 2),
+		duration_difference INTEGER,
+		cost_difference DECIMAL(10, 2),
+		
+		-- Route data
+		polyline TEXT NOT NULL,
+		waypoints JSONB,
+		
+		-- Advantages/Disadvantages
+		advantages TEXT[],
+		disadvantages TEXT[],
+		
+		-- Ranking
+		rank INTEGER,
+		score DECIMAL(5, 2),
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Traffic Incidents (for dynamic re-routing)
+	CREATE TABLE IF NOT EXISTS traffic_incidents (
+		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		
+		-- Location
+		latitude DECIMAL(10, 8) NOT NULL,
+		longitude DECIMAL(11, 8) NOT NULL,
+		location_description TEXT,
+		
+		-- Incident details
+		incident_type VARCHAR(50) NOT NULL CHECK (incident_type IN (
+			'accident', 'construction', 'road_closure', 'heavy_traffic', 
+			'weather', 'event', 'other'
+		)),
+		severity VARCHAR(20) NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+		
+		-- Impact
+		affected_routes UUID[],
+		estimated_delay_minutes INTEGER,
+		
+		-- Status
+		status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'resolved', 'expired')),
+		
+		-- Time
+		start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		end_time TIMESTAMP,
+		
+		-- Source
+		source VARCHAR(50),
+		reported_by UUID REFERENCES users(id),
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Route Re-routing History
+	CREATE TABLE IF NOT EXISTS route_rerouting_history (
+		id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+		trip_id UUID NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+		original_route_id UUID REFERENCES routes(id),
+		new_route_id UUID REFERENCES routes(id),
+		
+		-- Reason for re-routing
+		reason VARCHAR(50) NOT NULL CHECK (reason IN (
+			'traffic', 'incident', 'driver_request', 'optimization', 
+			'emergency', 'customer_request', 'other'
+		)),
+		reason_details TEXT,
+		
+		-- Related incident
+		incident_id UUID REFERENCES traffic_incidents(id),
+		
+		-- Metrics comparison
+		original_distance DECIMAL(10, 2),
+		new_distance DECIMAL(10, 2),
+		original_duration INTEGER,
+		new_duration INTEGER,
+		time_saved INTEGER,
+		
+		-- Decision
+		decided_by UUID REFERENCES users(id),
+		auto_rerouted BOOLEAN DEFAULT FALSE,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	-- Route Optimization Indexes
+	CREATE INDEX IF NOT EXISTS idx_route_waypoints_route ON route_waypoints(route_id, sequence_order);
+	CREATE INDEX IF NOT EXISTS idx_route_optimizations_route ON route_optimizations(route_id);
+	CREATE INDEX IF NOT EXISTS idx_route_optimizations_active ON route_optimizations(is_active) WHERE is_active = TRUE;
+	CREATE INDEX IF NOT EXISTS idx_alternative_routes_original ON alternative_routes(original_route_id);
+	CREATE INDEX IF NOT EXISTS idx_alternative_routes_rank ON alternative_routes(rank);
+	CREATE INDEX IF NOT EXISTS idx_traffic_incidents_status ON traffic_incidents(status);
+	CREATE INDEX IF NOT EXISTS idx_traffic_incidents_location ON traffic_incidents(latitude, longitude);
+	CREATE INDEX IF NOT EXISTS idx_traffic_incidents_time ON traffic_incidents(start_time, end_time);
+	CREATE INDEX IF NOT EXISTS idx_rerouting_history_trip ON route_rerouting_history(trip_id);
+
+	-- Route Optimization Triggers
+	DROP TRIGGER IF EXISTS trigger_update_route_waypoints_updated_at ON route_waypoints;
+	CREATE TRIGGER trigger_update_route_waypoints_updated_at
+		BEFORE UPDATE ON route_waypoints
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+
+	DROP TRIGGER IF EXISTS trigger_update_traffic_incidents_updated_at ON traffic_incidents;
+	CREATE TRIGGER trigger_update_traffic_incidents_updated_at
+		BEFORE UPDATE ON traffic_incidents
+		FOR EACH ROW
+		EXECUTE FUNCTION update_updated_at_column();
+
+	-- Route Optimization Comments
+	COMMENT ON TABLE route_waypoints IS 'Multi-stop waypoints for routes';
+	COMMENT ON TABLE route_optimizations IS 'Route optimization results with different strategies';
+	COMMENT ON TABLE alternative_routes IS 'Alternative route suggestions for comparison';
+	COMMENT ON TABLE traffic_incidents IS 'Traffic incidents for dynamic re-routing';
+	COMMENT ON TABLE route_rerouting_history IS 'History of route changes during trips';
+
+	-- ============================================
+	-- Migration 021: Enhanced POD with Full Sender and Driver Information
+	-- ============================================
+	
+	-- Add sender (warehouse export staff) information fields
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_name VARCHAR(255);
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_position VARCHAR(255);
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_id_photo TEXT;
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS sender_signature TEXT;
+	
+	-- Add driver (receiving cargo) information fields
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS driver_id_photo TEXT;
+	ALTER TABLE proof_of_delivery ADD COLUMN IF NOT EXISTS driver_signature TEXT;
+	
+	-- Update comments for new fields
+	COMMENT ON COLUMN proof_of_delivery.sender_name IS 'Name of warehouse export staff who hands over cargo';
+	COMMENT ON COLUMN proof_of_delivery.sender_position IS 'Position of warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.sender_id_photo IS 'ID photo of warehouse export staff';
+	COMMENT ON COLUMN proof_of_delivery.sender_signature IS 'Digital signature from warehouse export staff at loading';
+	COMMENT ON COLUMN proof_of_delivery.driver_id_photo IS 'Driver ID photo when receiving cargo';
+	COMMENT ON COLUMN proof_of_delivery.driver_signature IS 'Driver signature when receiving cargo';
 	`
 
 	_, err := db.Exec(migrationSQL)

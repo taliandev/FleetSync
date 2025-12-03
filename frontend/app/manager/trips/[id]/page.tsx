@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { getTrip, getTripLocations, approveRejection } from '@/lib/api'
+import { getTrip, getTripLocations, approveRejection, getPODByTrip } from '@/lib/api'
 import dynamic from 'next/dynamic'
 import ChatWithDriver from '@/components/ChatWithDriver'
 import TripPODCard from '@/components/manager/pod/TripPODCard'
+import PODDetailModal from '@/components/manager/pod/PODDetailModal'
 
 const TripDetailMap = dynamic(() => import('@/components/TripDetailMap'), { ssr: false })
 
@@ -18,6 +19,8 @@ export default function TripDetailPage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [showChat, setShowChat] = useState(false)
+  const [podId, setPodId] = useState<string | null>(null)
+  const [showPODModal, setShowPODModal] = useState(false)
 
   useEffect(() => {
     loadTripData()
@@ -503,7 +506,15 @@ export default function TripDetailPage() {
           {(trip.status === 'in_progress' || trip.status === 'completed') && (
             <TripPODCard 
               tripId={tripId}
-              onViewDetails={() => router.push(`/manager/pod?trip=${tripId}`)}
+              onViewDetails={async () => {
+                try {
+                  const data = await getPODByTrip(tripId)
+                  setPodId(data.pod.id)
+                  setShowPODModal(true)
+                } catch (error) {
+                  console.error('Failed to load POD:', error)
+                }
+              }}
             />
           )}
 
@@ -527,6 +538,14 @@ export default function TripDetailPage() {
         <ChatWithDriver 
           tripId={tripId} 
           onClose={() => setShowChat(false)} 
+        />
+      )}
+
+      {/* POD Detail Modal */}
+      {showPODModal && podId && (
+        <PODDetailModal 
+          podId={podId} 
+          onClose={() => setShowPODModal(false)} 
         />
       )}
     </div>

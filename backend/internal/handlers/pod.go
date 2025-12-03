@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -20,103 +21,159 @@ func NewPODHandler(db *sql.DB) *PODHandler {
 	return &PODHandler{db: db}
 }
 
+// Helper function
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
 // CreateLoadingPOD - Record loading evidence at warehouse
 func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 	var req models.CreateLoadingPODRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid request body: " + err.Error(),
+		})
+		return
+	}
+
+	// Manual validation for required fields
+	if req.SenderSignature == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "sender_signature is required"})
+		return
+	}
+	if req.DriverIDPhoto == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "driver_id_photo is required"})
+		return
+	}
+	if req.DriverSignature == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "driver_signature is required"})
 		return
 	}
 
 	// Parse trip_id from string to UUID
 	tripID, err := uuid.Parse(req.TripID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid trip_id format",
-			"trip_id": req.TripID,
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid trip_id format"})
 		return
 	}
 
-	// Get user_id from context (same as fuel handler)
+	// Get user_id from context
 	userID, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "User ID not found in context. Please ensure you are authenticated.",
-		})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
 		return
 	}
 
-	// Type assert to UUID
 	userUUID, ok := userID.(uuid.UUID)
 	if !ok {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Invalid user ID type in context",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid user ID type"})
 		return
 	}
 
-	// Get driver record ID from user_id (same as fuel handler)
+	// Get driver record ID from user_id
 	var driverID uuid.UUID
-	err = h.db.QueryRow(`
-		SELECT id FROM drivers WHERE user_id = $1
-	`, userUUID).Scan(&driverID)
-	
+	err = h.db.QueryRow(`SELECT id FROM drivers WHERE user_id = $1`, userUUID).Scan(&driverID)
 	if err == sql.ErrNoRows {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Driver record not found for this user",
-		})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Driver record not found"})
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to get driver record: " + err.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get driver record"})
 		return
 	}
 
+	// Start transaction
+	tx, err := h.db.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start transaction"})
+		return
+	}
+	defer tx.Rollback()
+
 	// Create or update POD record
 	var podID uuid.UUID
-	
-	
-	
-	err = h.db.QueryRow(`
+	err = tx.QueryRow(`
 		INSERT INTO proof_of_delivery (
 			trip_id, driver_id, loading_photos, loading_timestamp,
-			loading_location_lat, loading_location_lng, loading_notes
-		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			loading_location_lat, loading_location_lng, loading_notes,
+			sender_name, sender_position, sender_id_photo, sender_signature,
+			driver_id_photo, driver_signature
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (trip_id) DO UPDATE SET
 			loading_photos = EXCLUDED.loading_photos,
 			loading_timestamp = EXCLUDED.loading_timestamp,
 			loading_location_lat = EXCLUDED.loading_location_lat,
 			loading_location_lng = EXCLUDED.loading_location_lng,
 			loading_notes = EXCLUDED.loading_notes,
+			sender_name = EXCLUDED.sender_name,
+			sender_position = EXCLUDED.sender_position,
+			sender_id_photo = EXCLUDED.sender_id_photo,
+			sender_signature = EXCLUDED.sender_signature,
+			driver_id_photo = EXCLUDED.driver_id_photo,
+			driver_signature = EXCLUDED.driver_signature,
 			updated_at = CURRENT_TIMESTAMP
 		RETURNING id
 	`, tripID, driverID, pq.Array(req.LoadingPhotos), time.Now(),
-		req.LocationLat, req.LocationLng, req.LoadingNotes).Scan(&podID)
+		req.LocationLat, req.LocationLng, req.LoadingNotes,
+		req.SenderName, req.SenderPosition, req.SenderIDPhoto, req.SenderSignature,
+		req.DriverIDPhoto, req.DriverSignature).Scan(&podID)
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create loading POD: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create loading POD"})
 		return
 	}
-	
 
 	// Save scanned barcodes
 	for _, barcode := range req.ScannedBarcodes {
-		_, err := h.db.Exec(`
+		tx.Exec(`
 			INSERT INTO pod_cargo_verification (
 				pod_id, barcode, scan_type, scanned_at,
 				scanned_location_lat, scanned_location_lng
 			) VALUES ($1, $2, 'loading', $3, $4, $5)
 		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
-
-		if err != nil {
-			// Log error but continue
-			continue
-		}
 	}
 
+	// Commit transaction
+	if err := tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})
+		return
+	}
+
+	// Send notification to warehouse manager about cargo loading
+	var tripCode, originWarehouseName, destWarehouseName string
+	if h.db.QueryRow(`
+		SELECT t.trip_code, ow.name, dw.name
+		FROM trips t
+		JOIN warehouses ow ON t.origin_warehouse_id = ow.id
+		JOIN warehouses dw ON t.destination_warehouse_id = dw.id
+		WHERE t.id = $1
+	`, tripID).Scan(&tripCode, &originWarehouseName, &destWarehouseName) == nil {
+		// Notify managers about loading
+		rows, _ := h.db.Query(`SELECT DISTINCT u.id FROM users u WHERE u.role IN ('admin', 'manager') AND u.status = 'active'`)
+		if rows != nil {
+			defer rows.Close()
+			for rows.Next() {
+				var managerID uuid.UUID
+				if rows.Scan(&managerID) == nil {
+					_ = CreateNotification(h.db, managerID, "warehouse",
+						"Hàng hóa đã được xuất kho",
+						fmt.Sprintf("Chuyến %s: Đã xuất hàng từ %s đến %s. Tài xế: %s", 
+							tripCode, originWarehouseName, destWarehouseName, req.SenderName),
+						map[string]interface{}{
+							"trip_id": tripID.String(),
+							"pod_id": podID.String(),
+							"warehouse": originWarehouseName,
+							"type": "loading",
+						},
+					)
+				}
+			}
+		}
+	}
+	
 	c.JSON(http.StatusCreated, gin.H{
 		"message": "Loading POD created successfully",
 		"pod_id":  podID,
@@ -127,17 +184,13 @@ func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 	var req models.CreateDeliveryPODRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
 
-	// Parse trip_id from string to UUID
 	tripID, err := uuid.Parse(req.TripID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid trip_id format",
-			"trip_id": req.TripID,
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid trip_id format"})
 		return
 	}
 
@@ -163,23 +216,23 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 		req.RecipientIDPhoto, req.RecipientSignature,
 		req.DeliveryNotes, tripID).Scan(&podID)
 
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "POD not found. Please create loading POD first."})
+		return
+	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create delivery POD: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create delivery POD"})
 		return
 	}
 
 	// Save delivery scanned barcodes
 	for _, barcode := range req.ScannedBarcodes {
-		_, err := h.db.Exec(`
+		h.db.Exec(`
 			INSERT INTO pod_cargo_verification (
 				pod_id, barcode, scan_type, scanned_at,
 				scanned_location_lat, scanned_location_lng
 			) VALUES ($1, $2, 'delivery', $3, $4, $5)
 		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
-
-		if err != nil {
-			continue
-		}
 	}
 
 	// Update trip status to completed
@@ -196,8 +249,49 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 		return
 	}
 
-	// TODO: Generate PDF asynchronously
-	// go h.generatePODPDF(podID, req.TripID)
+	// Send notification to warehouse manager about cargo delivery
+	var tripCode string
+	var originWarehouseName, destWarehouseName string
+	err = h.db.QueryRow(`
+		SELECT t.trip_code, ow.name, dw.name
+		FROM trips t
+		JOIN warehouses ow ON t.origin_warehouse_id = ow.id
+		JOIN warehouses dw ON t.destination_warehouse_id = dw.id
+		WHERE t.id = $1
+	`, tripID).Scan(&tripCode, &originWarehouseName, &destWarehouseName)
+	
+	if err == nil {
+		// Notify managers about delivery
+		var managerIDs []uuid.UUID
+		rows, err := h.db.Query(`
+			SELECT DISTINCT u.id 
+			FROM users u 
+			WHERE u.role IN ('admin', 'manager') AND u.status = 'active'
+		`)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var managerID uuid.UUID
+				if rows.Scan(&managerID) == nil {
+					managerIDs = append(managerIDs, managerID)
+				}
+			}
+		}
+
+		for _, managerID := range managerIDs {
+			_ = CreateNotification(h.db, managerID, "warehouse",
+				"Hàng hóa đã được nhập kho",
+				fmt.Sprintf("Chuyến %s: Đã giao hàng từ %s đến %s. Người nhận: %s", 
+					tripCode, originWarehouseName, destWarehouseName, req.RecipientName),
+				map[string]interface{}{
+					"trip_id": tripID.String(),
+					"pod_id": podID.String(),
+					"warehouse": destWarehouseName,
+					"type": "delivery",
+				},
+			)
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Delivery POD created successfully",
@@ -212,7 +306,10 @@ func (h *PODHandler) GetPODByTrip(c *gin.Context) {
 	var pod models.ProofOfDelivery
 	err := h.db.QueryRow(`
 		SELECT id, trip_id, loading_photos, loading_timestamp, loading_location_lat,
-			loading_location_lng, loading_notes, delivery_photos, delivery_timestamp,
+			loading_location_lng, loading_notes,
+			sender_name, sender_position, sender_id_photo, sender_signature,
+			driver_id_photo, driver_signature,
+			delivery_photos, delivery_timestamp,
 			delivery_location_lat, delivery_location_lng, recipient_name, recipient_position,
 			recipient_id_photo, recipient_signature, delivery_notes, driver_id,
 			created_at, updated_at, pod_pdf_url, pdf_generated_at
@@ -221,6 +318,8 @@ func (h *PODHandler) GetPODByTrip(c *gin.Context) {
 	`, tripID).Scan(
 		&pod.ID, &pod.TripID, &pod.LoadingPhotos, &pod.LoadingTimestamp,
 		&pod.LoadingLocationLat, &pod.LoadingLocationLng, &pod.LoadingNotes,
+		&pod.SenderName, &pod.SenderPosition, &pod.SenderIDPhoto, &pod.SenderSignature,
+		&pod.DriverIDPhoto, &pod.DriverSignature,
 		&pod.DeliveryPhotos, &pod.DeliveryTimestamp, &pod.DeliveryLocationLat,
 		&pod.DeliveryLocationLng, &pod.RecipientName, &pod.RecipientPosition,
 		&pod.RecipientIDPhoto, &pod.RecipientSignature, &pod.DeliveryNotes,
@@ -278,7 +377,10 @@ func (h *PODHandler) GetPODByID(c *gin.Context) {
 	var pod models.ProofOfDelivery
 	err := h.db.QueryRow(`
 		SELECT id, trip_id, loading_photos, loading_timestamp, loading_location_lat,
-			loading_location_lng, loading_notes, delivery_photos, delivery_timestamp,
+			loading_location_lng, loading_notes,
+			sender_name, sender_position, sender_id_photo, sender_signature,
+			driver_id_photo, driver_signature,
+			delivery_photos, delivery_timestamp,
 			delivery_location_lat, delivery_location_lng, recipient_name, recipient_position,
 			recipient_id_photo, recipient_signature, delivery_notes, driver_id,
 			created_at, updated_at, pod_pdf_url, pdf_generated_at
@@ -287,6 +389,8 @@ func (h *PODHandler) GetPODByID(c *gin.Context) {
 	`, podID).Scan(
 		&pod.ID, &pod.TripID, &pod.LoadingPhotos, &pod.LoadingTimestamp,
 		&pod.LoadingLocationLat, &pod.LoadingLocationLng, &pod.LoadingNotes,
+		&pod.SenderName, &pod.SenderPosition, &pod.SenderIDPhoto, &pod.SenderSignature,
+		&pod.DriverIDPhoto, &pod.DriverSignature,
 		&pod.DeliveryPhotos, &pod.DeliveryTimestamp, &pod.DeliveryLocationLat,
 		&pod.DeliveryLocationLng, &pod.RecipientName, &pod.RecipientPosition,
 		&pod.RecipientIDPhoto, &pod.RecipientSignature, &pod.DeliveryNotes,

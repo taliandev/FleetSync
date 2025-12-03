@@ -280,8 +280,8 @@ const translations = {
     // Pain Points
     'pain.badge': 'VẤN ĐỀ',
     'pain.title': 'Logistics của bạn đang',
-    'pain.title.highlight': 'chảy máu tiền',
-    'pain.subtitle': 'Mỗi ngày không có quản lý đội xe hiện đại khiến bạn mất hàng nghìn đô la vào nhiên liệu lãng phí, thời gian và cơ hội bị bỏ lỡ.',
+    'pain.title.highlight': "'rò rỉ' quá nhiều tiền.",
+    'pain.subtitle': 'Mỗi ngày không có quản lý đội xe hiện đại đồng nghĩa với việc bạn lãng phí nhiên liệu, thời gian và cơ hội, gây thiệt hại hàng ngàn đô .',
     'pain.scroll': 'Cuộn ngang để khám phá',
     'pain.bottom': 'Nghe quen thuộc? Bạn không đơn độc.',
     'pain.cta': 'Xem cách chúng tôi khắc phục →',

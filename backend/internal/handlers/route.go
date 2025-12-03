@@ -230,8 +230,8 @@ func (h *RouteHandler) CreateRoute(c *gin.Context) {
 	routeID := uuid.New()
 	query := `
 		INSERT INTO routes (id, route_code, name, origin_warehouse_id, destination_warehouse_id,
-		                   waypoints, polyline, estimated_time, distance, status, route_type, notes, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		                   waypoints, estimated_time, distance, status, route_type, notes, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, )
 		RETURNING id, route_code, created_at
 	`
 
@@ -240,7 +240,7 @@ func (h *RouteHandler) CreateRoute(c *gin.Context) {
 	var createdAt time.Time
 	err = h.DB.QueryRow(query,
 		routeID, routeCode, req.Name, req.OriginWarehouseID, req.DestinationWarehouseID,
-		waypointsJSON, req.Polyline, req.EstimatedTime, req.Distance, "active", req.RouteType, req.Notes, createdBy,
+		waypointsJSON, req.EstimatedTime, req.Distance, "active", req.RouteType, req.Notes, createdBy,
 	).Scan(&createdID, &createdCode, &createdAt)
 
 	if err != nil {

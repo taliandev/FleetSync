@@ -13,6 +13,9 @@ export default function FuelManagementPage() {
   const [vehicles, setVehicles] = useState<any[]>([])
   const [drivers, setDrivers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [totalRecords, setTotalRecords] = useState(0)
+  const recordsPerPage = 20
   const [filters, setFilters] = useState({
     vehicle_id: '',
     driver_id: '',
@@ -24,8 +27,13 @@ export default function FuelManagementPage() {
   }, [])
 
   useEffect(() => {
+    setCurrentPage(1) // Reset to page 1 when filters change
     loadRecords()
   }, [filters])
+
+  useEffect(() => {
+    loadRecords()
+  }, [currentPage])
 
   const loadData = async () => {
     try {
@@ -42,19 +50,29 @@ export default function FuelManagementPage() {
 
   const loadRecords = async () => {
     try {
+      setLoading(true)
       const params: any = {}
       if (filters.vehicle_id) params.vehicle_id = filters.vehicle_id
       if (filters.driver_id) params.driver_id = filters.driver_id
       if (filters.record_type) params.record_type = filters.record_type
       
       const data = await getFuelRecords(params)
-      setRecords(data)
+      setTotalRecords(data.length)
+      
+      // Client-side pagination
+      const startIndex = (currentPage - 1) * recordsPerPage
+      const endIndex = startIndex + recordsPerPage
+      setRecords(data.slice(startIndex, endIndex))
     } catch (error) {
       console.error('Failed to load records:', error)
     } finally {
       setLoading(false)
     }
   }
+
+  const totalPages = Math.ceil(totalRecords / recordsPerPage)
+  const startRecord = (currentPage - 1) * recordsPerPage + 1
+  const endRecord = Math.min(currentPage * recordsPerPage, totalRecords)
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -236,6 +254,63 @@ export default function FuelManagementPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="px-6 py-4 border-t border-gray-200 dark:border-white/10 flex items-center justify-between">
+                <div className="text-sm text-gray-600 dark:text-gray-400">
+                  Hiển thị <span className="font-semibold text-black dark:text-white">{startRecord}</span> đến{' '}
+                  <span className="font-semibold text-black dark:text-white">{endRecord}</span> trong tổng số{' '}
+                  <span className="font-semibold text-black dark:text-white">{totalRecords}</span> bản ghi
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+                    disabled={currentPage === 1}
+                    className="px-3 py-2 border border-gray-300 dark:border-white/20 rounded-lg text-sm font-medium text-black dark:text-white hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  >
+                    Trước
+                  </button>
+                  
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      let pageNum
+                      if (totalPages <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= totalPages - 2) {
+                        pageNum = totalPages - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+                      
+                      return (
+                        <button
+                          key={pageNum}
+                          onClick={() => setCurrentPage(pageNum)}
+                          className={`px-3 py-2 rounded-lg text-sm font-medium transition ${
+                            currentPage === pageNum
+                              ? 'bg-blue-500 text-white'
+                              : 'border border-gray-300 dark:border-white/20 text-black dark:text-white hover:bg-gray-50 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
+                    disabled={currentPage === totalPages}
+                    className="px-3 py-2 border border-gray-300 dark:border-white/20 rounded-lg text-sm font-medium text-black dark:text-white hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                  >
+                    Sau
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

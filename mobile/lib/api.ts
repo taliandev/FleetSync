@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.184:8080/api';
+const BASE_URL = 'http://192.168.1.254:8080/api';
 const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
@@ -33,11 +33,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 	const auth = await getAuthHeaders();
 	Object.assign(headers, auth);
 
+	console.log(`🌐 API Request: ${options.method || 'GET'} ${path}`);
+	if (options.body) {
+		console.log('📦 Request body:', options.body);
+	}
+
 	const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+	
+	console.log(`📡 Response status: ${res.status}`);
+	
 	if (!res.ok) {
 		// Try to parse error as JSON first
 		try {
 			const errorData = await res.json();
+			console.error('❌ Error response:', errorData);
 			const errorMessage = errorData.error || errorData.message || `Request failed: ${res.status}`;
 			const error: any = new Error(errorMessage);
 			error.response = { data: errorData, status: res.status };
@@ -45,6 +54,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 		} catch (parseError) {
 			// If JSON parse fails, use text
 			const text = await res.text().catch(() => '');
+			console.error('❌ Error text:', text);
 			const error: any = new Error(text || `Request failed: ${res.status}`);
 			error.response = { data: { error: text }, status: res.status };
 			throw error;
@@ -194,6 +204,15 @@ export const api = {
 		trip_id: string;
 		loading_photos: string[];
 		loading_notes?: string;
+		// Sender (Warehouse Export Staff) Info
+		sender_name: string;
+		sender_position?: string;
+		sender_id_photo?: string;
+		sender_signature: string;
+		// Driver (Receiving Cargo) Info
+		driver_id_photo: string;
+		driver_signature: string;
+		// Location
 		location_lat: number;
 		location_lng: number;
 		scanned_barcodes?: string[];
@@ -291,6 +310,38 @@ export const api = {
 			method: 'PUT',
 			body: JSON.stringify(data),
 		});
+	},
+
+	// Reports APIs
+	async getTripReportData(tripId: string) {
+		return request<any>(`/reports/trip/${tripId}/data`, {
+			method: 'GET',
+		});
+	},
+	async generateTripReport(tripId: string) {
+		// Returns PDF file URL
+		const token = await AsyncStorage.getItem('auth_token');
+		return `${BASE_URL}/reports/trip/${tripId}?token=${token}`;
+	},
+	async listReports() {
+		return request<{ reports: any[] }>('/reports', {
+			method: 'GET',
+		});
+	},
+
+	// Trip Cargo APIs (WMS Integration)
+	async getTripCargo(tripId: string) {
+		return request<Array<{
+			id: string;
+			product_id: string;
+			product_name: string;
+			product_code: string;
+			quantity: number;
+			unit: string;
+			weight?: number;
+			volume?: number;
+			status: string;
+		}>>(`/trips/${tripId}/cargo`, { method: 'GET' });
 	},
 
 	// Generic HTTP methods for SOS

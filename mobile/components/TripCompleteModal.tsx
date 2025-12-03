@@ -159,6 +159,9 @@ export default function TripCompleteModal({
     try {
       setSubmitting(true);
 
+      // Show uploading message
+      Alert.alert('Đang xử lý', 'Đang tải ảnh lên server...', [{ text: 'OK', style: 'cancel' }]);
+
       const { status } = await Location.requestForegroundPermissionsAsync();
       let location = { latitude: 0, longitude: 0 };
 
@@ -170,22 +173,62 @@ export default function TripCompleteModal({
         };
       }
 
+      // Upload all images first
+      let fuelPhotoUrl: string | undefined;
+      let recipientIdPhotoUrl: string | undefined;
+      let signatureUrl: string | undefined;
+      const deliveryPhotoUrls: string[] = [];
+
+      // Upload fuel photo
+      if (fuelPhoto) {
+        const result = await api.uploadImage(fuelPhoto);
+        fuelPhotoUrl = result.url;
+      }
+
+      // Upload recipient ID photo
+      if (recipientIdPhoto) {
+        const result = await api.uploadImage(recipientIdPhoto);
+        recipientIdPhotoUrl = result.url;
+      }
+
+      // Upload recipient signature (required)
+      if (signature) {
+        const result = await api.uploadImage(signature);
+        signatureUrl = result.url;
+      }
+
+      // Upload delivery photos
+      for (const photo of deliveryPhotos) {
+        const result = await api.uploadImage(photo);
+        deliveryPhotoUrls.push(result.url);
+      }
+
+      // Validate required uploads
+      if (!signatureUrl) {
+        Alert.alert('Lỗi', 'Không thể tải chữ ký người nhận. Vui lòng thử lại.');
+        return;
+      }
+      if (deliveryPhotoUrls.length === 0) {
+        Alert.alert('Lỗi', 'Không thể tải ảnh giao hàng. Vui lòng thử lại.');
+        return;
+      }
+
       // Step 1: Submit fuel end
       await api.endTripFuel(tripId, {
         fuel_end: parseFloat(fuelEnd),
-        photo_url: fuelPhoto || undefined,
+        photo_url: fuelPhotoUrl,
         notes: fuelNotes || undefined,
       });
 
       // Step 2: Submit POD delivery
       await api.createDeliveryPOD({
         trip_id: tripId,
-        delivery_photos: deliveryPhotos,
+        delivery_photos: deliveryPhotoUrls,
         recipient_name: recipientName.trim(),
         recipient_position: recipientPosition.trim() || undefined,
-        recipient_id_photo: recipientIdPhoto || undefined,
-        recipient_signature: signature!,
-        delivery_notes: podNotes,
+        recipient_id_photo: recipientIdPhotoUrl,
+        recipient_signature: signatureUrl!,
+        delivery_notes: podNotes || undefined,
         location_lat: location.latitude,
         location_lng: location.longitude,
         scanned_barcodes: barcodes,

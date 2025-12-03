@@ -191,6 +191,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		// Warehouses (Admin and Manager)
 		protected.GET("/warehouses", warehouseHandler.GetWarehouses)
 		protected.GET("/warehouses/:id", warehouseHandler.GetWarehouse)
+		protected.GET("/warehouses/:id/stats", warehouseHandler.GetWarehouseStats)
 		protected.POST("/warehouses", auth.RoleMiddleware("admin", "manager"), warehouseHandler.CreateWarehouse)
 		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.UpdateWarehouse)
 		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.DeleteWarehouse)
@@ -245,6 +246,15 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/pod/:id", podHandler.GetPODByID)
 		protected.GET("/pod/:id/pdf", podHandler.DownloadPODPDF)
 		protected.GET("/pod", podHandler.ListPODs)
+
+		// Reports System
+		reportsHandler := handlers.NewReportsHandler(db)
+		protected.GET("/reports/trip/:trip_id", reportsHandler.GenerateTripReport)
+		protected.GET("/reports/trip/:trip_id/data", reportsHandler.GetTripReportData)
+		protected.GET("/reports", reportsHandler.ListTripReports)
+		protected.GET("/reports/download/:filename", reportsHandler.DownloadReport)
+		protected.DELETE("/reports/:filename", auth.RoleMiddleware("admin", "manager"), reportsHandler.DeleteReport)
+		protected.POST("/reports/batch", auth.RoleMiddleware("admin", "manager"), reportsHandler.GenerateBatchReports)
 	}
 
 	// Health check
