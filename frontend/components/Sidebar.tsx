@@ -208,7 +208,7 @@ export default function Sidebar({ role }: SidebarProps) {
     >
       {/* Logo */}
       <div className="h-20 flex items-center justify-between px-6 border-b border-gray-200 dark:border-white/10">
-        {!collapsed && <span className="text-2xl font-bold text-black dark:text-white">SLog</span>}
+        {!collapsed && <span className="text-2xl font-bold text-black dark:text-white">FleetSync</span>}
         <button
           onClick={() => setCollapsed(!collapsed)}
           className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg transition-colors"

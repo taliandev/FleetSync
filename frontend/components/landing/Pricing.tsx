@@ -1,9 +1,18 @@
 'use client'
 
+import { useState } from 'react'
 import { useLanguage } from '@/contexts/LanguageContext'
+import ContactSalesModal from './ContactSalesModal'
 
 export default function Pricing() {
   const { t } = useLanguage()
+  const [showContactModal, setShowContactModal] = useState(false)
+  const [selectedPlan, setSelectedPlan] = useState('')
+
+  const handleContactSales = (planName: string) => {
+    setSelectedPlan(planName)
+    setShowContactModal(true)
+  }
   
   const plans = [
     {
@@ -118,6 +127,7 @@ export default function Pricing() {
                 </ul>
 
                 <button
+                  onClick={() => handleContactSales(plan.name)}
                   className={`w-full py-4 rounded-full font-semibold transition-all ${
                     plan.popular
                       ? 'bg-white text-black hover:bg-gray-100'
@@ -133,13 +143,23 @@ export default function Pricing() {
           <div className="text-center mt-12">
             <p className="text-gray-600">
               {t('pricing.help')}{' '}
-              <a href="#" className="text-black font-semibold underline">
+              <button 
+                onClick={() => handleContactSales('')}
+                className="text-black font-semibold underline hover:no-underline transition-all"
+              >
                 {t('pricing.talk')}
-              </a>
+              </button>
             </p>
           </div>
         </div>
       </div>
+
+      {/* Contact Sales Modal */}
+      <ContactSalesModal 
+        isOpen={showContactModal}
+        onClose={() => setShowContactModal(false)}
+        selectedPlan={selectedPlan}
+      />
     </section>
   )
 }

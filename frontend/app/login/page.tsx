@@ -50,7 +50,7 @@ export default function LoginPage() {
         {/* Header */}
         <div className="text-center mb-8">
           <a href="/landing" className="inline-block mb-6">
-            <h1 className="text-6xl font-bold text-white">SLog</h1>
+            <h1 className="text-6xl font-bold text-white">FleetSync</h1>
           </a>
           <div className="inline-block px-4 py-2 bg-white/10 backdrop-blur-sm border border-white/20 rounded-full mb-4">
             <div className="flex items-center gap-2">
