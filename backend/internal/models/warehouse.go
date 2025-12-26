@@ -7,17 +7,20 @@ import (
 )
 
 type Warehouse struct {
-	ID            uuid.UUID `json:"id" db:"id"`
-	Name          string    `json:"name" db:"name"`
-	Code          string    `json:"code" db:"code"`
-	Address       string    `json:"address" db:"address"`
-	Latitude      float64   `json:"latitude" db:"latitude"`
-	Longitude     float64   `json:"longitude" db:"longitude"`
-	ContactPerson *string   `json:"contact_person" db:"contact_person"`
-	ContactPhone  *string   `json:"contact_phone" db:"contact_phone"`
-	Status        string    `json:"status" db:"status"`
-	CreatedAt     time.Time `json:"created_at" db:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at" db:"updated_at"`
+	ID                 uuid.UUID `json:"id" db:"id"`
+	Name               string    `json:"name" db:"name"`
+	Code               string    `json:"code" db:"code"`
+	Address            string    `json:"address" db:"address"`
+	Latitude           float64   `json:"latitude" db:"latitude"`
+	Longitude          float64   `json:"longitude" db:"longitude"`
+	ContactPerson      *string   `json:"contact_person" db:"contact_person"`
+	ContactPhone       *string   `json:"contact_phone" db:"contact_phone"`
+	Status             string    `json:"status" db:"status"`
+	TotalCapacity      *float64  `json:"total_capacity" db:"total_capacity"`
+	CapacityUnit       *string   `json:"capacity_unit" db:"capacity_unit"`
+	CurrentUtilization *float64  `json:"current_utilization" db:"current_utilization"`
+	CreatedAt          time.Time `json:"created_at" db:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at" db:"updated_at"`
 }
 
 type CreateWarehouseRequest struct {

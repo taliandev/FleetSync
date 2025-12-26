@@ -46,8 +46,15 @@ func main() {
 	go incidentMonitor.Start()
 	log.Println("Incident Monitor Service started")
 
-	// Initialize router
-	r := router.Setup(db, trackingSvc)
+	// Get AI Service URL from environment
+	aiServiceURL := os.Getenv("AI_SERVICE_URL")
+	if aiServiceURL == "" {
+		aiServiceURL = "http://localhost:8000" // Default to local AI service
+	}
+	log.Printf("AI Service URL: %s", aiServiceURL)
+
+	// Initialize router with AI service URL
+	r := router.Setup(db, trackingSvc, aiServiceURL)
 
 	// Start server
 	port := os.Getenv("PORT")

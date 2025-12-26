@@ -117,10 +117,22 @@ export default function WarehouseDetailPage() {
             Tổng quan
           </button>
           <Link
+            href={`/manager/warehouses/${warehouseId}/zones`}
+            className="pb-4 px-1 border-b-2 border-transparent text-gray-400 hover:text-white font-medium transition-colors"
+          >
+            Khu vực kho
+          </Link>
+          <Link
             href={`/manager/warehouses/${warehouseId}/inventory`}
             className="pb-4 px-1 border-b-2 border-transparent text-gray-400 hover:text-white font-medium transition-colors"
           >
             Tồn kho
+          </Link>
+          <Link
+            href={`/manager/warehouses/${warehouseId}/movements`}
+            className="pb-4 px-1 border-b-2 border-transparent text-gray-400 hover:text-white font-medium transition-colors"
+          >
+            Lịch sử xuất/nhập
           </Link>
         </nav>
       </div>
@@ -129,31 +141,73 @@ export default function WarehouseDetailPage() {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Info Card */}
-          <div className="bg-gray-800 rounded-lg p-6 border border-gray-700">
-            <h2 className="text-xl font-semibold text-white mb-4">Thông tin kho</h2>
-            <div className="space-y-4">
+          <div className="bg-gradient-to-br from-gray-800 to-gray-900 rounded-xl p-6 border border-gray-700/50 shadow-xl">
+            <h2 className="text-lg font-bold text-white mb-6">Thông tin kho</h2>
+            <div className="space-y-5">
               <div>
-                <p className="text-sm text-gray-400 mb-1">Mã kho</p>
-                <p className="text-white font-medium">{warehouse.code}</p>
+                <p className="text-xs text-gray-400 mb-1.5 uppercase tracking-wide">Mã kho</p>
+                <p className="text-white font-semibold text-lg">{warehouse.code}</p>
               </div>
-              <div className="border-t border-gray-700 pt-4">
-                <p className="text-sm text-gray-400 mb-1">Địa chỉ</p>
-                <p className="text-white">{warehouse.address}</p>
+              
+              <div className="border-t border-gray-700/50 pt-5">
+                <p className="text-xs text-gray-400 mb-1.5 uppercase tracking-wide">Địa chỉ</p>
+                <p className="text-white leading-relaxed">{warehouse.address}</p>
               </div>
+
               {warehouse.contact_person && (
-                <div className="border-t border-gray-700 pt-4">
-                  <p className="text-sm text-gray-400 mb-1">Người liên hệ</p>
-                  <p className="text-white font-medium">{warehouse.contact_person}</p>
+                <div className="border-t border-gray-700/50 pt-5">
+                  <p className="text-xs text-gray-400 mb-1.5 uppercase tracking-wide">Người liên hệ</p>
+                  <p className="text-white font-semibold">{warehouse.contact_person}</p>
                   {warehouse.contact_phone && (
-                    <p className="text-gray-400 text-sm mt-1">{warehouse.contact_phone}</p>
+                    <p className="text-gray-400 text-sm mt-1.5 font-mono">{warehouse.contact_phone}</p>
                   )}
                 </div>
               )}
+
+              {warehouse.total_capacity && (
+                <div className="border-t border-gray-700/50 pt-5">
+                  <p className="text-xs text-gray-400 mb-1.5 uppercase tracking-wide">Dung lượng</p>
+                  <p className="text-white font-semibold text-lg">
+                    {warehouse.total_capacity.toFixed(0)} m³
+                  </p>
+                  {warehouse.capacity_unit && (
+                    <p className="text-gray-400 text-xs mt-1">Đơn vị: {warehouse.capacity_unit}</p>
+                  )}
+                </div>
+              )}
+
               {warehouse.latitude && warehouse.longitude && (
-                <div className="border-t border-gray-700 pt-4">
-                  <p className="text-sm text-gray-400 mb-1">Tọa độ</p>
-                  <p className="text-white text-sm">
+                <div className="border-t border-gray-700/50 pt-5">
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-xs text-gray-400 uppercase tracking-wide">Tọa độ</p>
+                    <a
+                      href={`https://www.google.com/maps?q=${warehouse.latitude},${warehouse.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg font-medium transition-colors flex items-center gap-1.5"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      Xem trên Google Maps
+                    </a>
+                  </div>
+                  <p className="text-white text-sm font-mono">
                     {warehouse.latitude.toFixed(6)}, {warehouse.longitude.toFixed(6)}
+                  </p>
+                </div>
+              )}
+
+              {warehouse.created_at && (
+                <div className="border-t border-gray-700/50 pt-5">
+                  <p className="text-xs text-gray-400 mb-1.5 uppercase tracking-wide">Ngày tạo</p>
+                  <p className="text-white text-sm">
+                    {new Date(warehouse.created_at).toLocaleDateString('vi-VN', {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric'
+                    })}
                   </p>
                 </div>
               )}
@@ -161,65 +215,105 @@ export default function WarehouseDetailPage() {
           </div>
 
           {/* Quick Actions */}
-          <div className="bg-gray-800 rounded-lg p-6 border border-gray-700">
-            <h2 className="text-xl font-semibold text-white mb-4">Thao tác nhanh</h2>
+          <div className="bg-gradient-to-br from-gray-800 to-gray-900 rounded-xl p-6 border border-gray-700/50 shadow-xl">
+            <h2 className="text-lg font-bold text-white mb-6">Thao tác nhanh</h2>
             <div className="space-y-3">
               <Link
-                href={`/manager/warehouses/${warehouseId}/inventory`}
-                className="flex items-center justify-between p-4 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors group"
+                href={`/manager/warehouses/${warehouseId}/zones`}
+                className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-blue-500/10 rounded-lg flex items-center justify-center">
-                    <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="w-11 h-11 bg-gradient-to-br from-indigo-500 to-indigo-600 rounded-lg flex items-center justify-center shadow-lg">
+                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-white font-semibold">Quản lý khu vực kho</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Phân chia và quản lý các khu vực trong kho</p>
+                  </div>
+                </div>
+                <svg className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </Link>
+
+              <Link
+                href={`/manager/warehouses/${warehouseId}/inventory`}
+                className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center shadow-lg">
+                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                     </svg>
                   </div>
                   <div>
-                    <p className="text-white font-medium">Quản lý tồn kho</p>
-                    <p className="text-sm text-gray-400">Xem và quản lý hàng hóa trong kho</p>
+                    <p className="text-white font-semibold">Quản lý tồn kho</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Xem và quản lý hàng hóa trong kho</p>
                   </div>
                 </div>
-                <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
               </Link>
 
               <Link
                 href={`/manager/warehouses/${warehouseId}/inventory/add`}
-                className="flex items-center justify-between p-4 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors group"
+                className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-green-500/10 rounded-lg flex items-center justify-center">
-                    <svg className="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="w-11 h-11 bg-gradient-to-br from-green-500 to-green-600 rounded-lg flex items-center justify-center shadow-lg">
+                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                     </svg>
                   </div>
                   <div>
-                    <p className="text-white font-medium">Thêm sản phẩm</p>
-                    <p className="text-sm text-gray-400">Thêm sản phẩm mới vào kho</p>
+                    <p className="text-white font-semibold">Thêm sản phẩm</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Thêm sản phẩm mới vào kho</p>
                   </div>
                 </div>
-                <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
               </Link>
 
               <Link
                 href={`/manager/warehouses/${warehouseId}/inventory/adjust`}
-                className="flex items-center justify-between p-4 bg-gray-700/50 hover:bg-gray-700 rounded-lg transition-colors group"
+                className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-yellow-500/10 rounded-lg flex items-center justify-center">
-                    <svg className="w-5 h-5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="w-11 h-11 bg-gradient-to-br from-yellow-500 to-yellow-600 rounded-lg flex items-center justify-center shadow-lg">
+                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                   </div>
                   <div>
-                    <p className="text-white font-medium">Điều chỉnh tồn kho</p>
-                    <p className="text-sm text-gray-400">Nhập/xuất kho thủ công</p>
+                    <p className="text-white font-semibold">Điều chỉnh tồn kho</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Nhập/xuất kho thủ công</p>
                   </div>
                 </div>
-                <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </Link>
+
+              <Link
+                href={`/manager/warehouses/${warehouseId}/movements`}
+                className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg flex items-center justify-center shadow-lg">
+                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-white font-semibold">Lịch sử xuất/nhập</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Xem các giao dịch kho</p>
+                  </div>
+                </div>
+                <svg className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
               </Link>

@@ -21,7 +21,8 @@ func (h *WarehouseHandler) GetWarehouses(c *gin.Context) {
 	status := c.Query("status")
 
 	query := `
-		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status, created_at, updated_at
+		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status, 
+		       total_capacity, capacity_unit, current_utilization, created_at, updated_at
 		FROM warehouses
 		WHERE 1=1
 	`
@@ -50,7 +51,9 @@ func (h *WarehouseHandler) GetWarehouses(c *gin.Context) {
 		err := rows.Scan(
 			&warehouse.ID, &warehouse.Name, &warehouse.Code, &warehouse.Address,
 			&warehouse.Latitude, &warehouse.Longitude, &warehouse.ContactPerson,
-			&warehouse.ContactPhone, &warehouse.Status, &warehouse.CreatedAt, &warehouse.UpdatedAt,
+			&warehouse.ContactPhone, &warehouse.Status,
+			&warehouse.TotalCapacity, &warehouse.CapacityUnit, &warehouse.CurrentUtilization,
+			&warehouse.CreatedAt, &warehouse.UpdatedAt,
 		)
 		if err != nil {
 			continue
@@ -72,14 +75,17 @@ func (h *WarehouseHandler) GetWarehouse(c *gin.Context) {
 
 	var warehouse models.Warehouse
 	query := `
-		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status, created_at, updated_at
+		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status,
+		       total_capacity, capacity_unit, current_utilization, created_at, updated_at
 		FROM warehouses
 		WHERE id = $1
 	`
 	err = h.DB.QueryRow(query, warehouseUUID).Scan(
 		&warehouse.ID, &warehouse.Name, &warehouse.Code, &warehouse.Address,
 		&warehouse.Latitude, &warehouse.Longitude, &warehouse.ContactPerson,
-		&warehouse.ContactPhone, &warehouse.Status, &warehouse.CreatedAt, &warehouse.UpdatedAt,
+		&warehouse.ContactPhone, &warehouse.Status,
+		&warehouse.TotalCapacity, &warehouse.CapacityUnit, &warehouse.CurrentUtilization,
+		&warehouse.CreatedAt, &warehouse.UpdatedAt,
 	)
 
 	if err == sql.ErrNoRows {
@@ -140,13 +146,16 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 	}
 
 	var req struct {
-		Name          *string  `json:"name"`
-		Address       *string  `json:"address"`
-		Latitude      *float64 `json:"latitude"`
-		Longitude     *float64 `json:"longitude"`
-		ContactPerson *string  `json:"contact_person"`
-		ContactPhone  *string  `json:"contact_phone"`
-		Status        *string  `json:"status"`
+		Name               *string  `json:"name"`
+		Address            *string  `json:"address"`
+		Latitude           *float64 `json:"latitude"`
+		Longitude          *float64 `json:"longitude"`
+		ContactPerson      *string  `json:"contact_person"`
+		ContactPhone       *string  `json:"contact_phone"`
+		Status             *string  `json:"status"`
+		TotalCapacity      *float64 `json:"total_capacity"`
+		CapacityUnit       *string  `json:"capacity_unit"`
+		CurrentUtilization *float64 `json:"current_utilization"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -197,6 +206,24 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 	if req.Status != nil {
 		updates = append(updates, fmt.Sprintf("status = $%d", argPos))
 		args = append(args, *req.Status)
+		argPos++
+	}
+
+	if req.TotalCapacity != nil {
+		updates = append(updates, fmt.Sprintf("total_capacity = $%d", argPos))
+		args = append(args, *req.TotalCapacity)
+		argPos++
+	}
+
+	if req.CapacityUnit != nil {
+		updates = append(updates, fmt.Sprintf("capacity_unit = $%d", argPos))
+		args = append(args, *req.CapacityUnit)
+		argPos++
+	}
+
+	if req.CurrentUtilization != nil {
+		updates = append(updates, fmt.Sprintf("current_utilization = $%d", argPos))
+		args = append(args, *req.CurrentUtilization)
 		argPos++
 	}
 
@@ -252,4 +279,72 @@ func (h *WarehouseHandler) DeleteWarehouse(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Warehouse deleted successfully"})
+}
+
+// GetWarehouseStats retrieves real-time warehouse statistics
+func (h *WarehouseHandler) GetWarehouseStats(c *gin.Context) {
+	warehouseID := c.Param("id")
+	warehouseUUID, err := uuid.Parse(warehouseID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid warehouse ID"})
+		return
+	}
+
+	stats := make(map[string]interface{})
+
+	// Total products
+	var totalProducts int
+	h.DB.QueryRow(`
+		SELECT COUNT(DISTINCT product_id) 
+		FROM inventory_items 
+		WHERE warehouse_id = $1
+	`, warehouseUUID).Scan(&totalProducts)
+	stats["total_products"] = totalProducts
+
+	// Total, reserved, and available quantities
+	var totalQty, reservedQty, availableQty int
+	h.DB.QueryRow(`
+		SELECT 
+			COALESCE(SUM(quantity), 0),
+			COALESCE(SUM(reserved_quantity), 0),
+			COALESCE(SUM(available_quantity), 0)
+		FROM inventory_items 
+		WHERE warehouse_id = $1
+	`, warehouseUUID).Scan(&totalQty, &reservedQty, &availableQty)
+	stats["total_quantity"] = totalQty
+	stats["reserved_quantity"] = reservedQty
+	stats["available_quantity"] = availableQty
+
+	// Low stock count
+	var lowStockCount int
+	h.DB.QueryRow(`
+		SELECT COUNT(*) 
+		FROM inventory_items i
+		INNER JOIN products p ON i.product_id = p.id
+		WHERE i.warehouse_id = $1 
+		AND i.quantity <= p.min_stock_level
+		AND p.status = 'active'
+	`, warehouseUUID).Scan(&lowStockCount)
+	stats["low_stock_count"] = lowStockCount
+
+	// Out of stock count
+	var outOfStockCount int
+	h.DB.QueryRow(`
+		SELECT COUNT(*) 
+		FROM inventory_items 
+		WHERE warehouse_id = $1 AND quantity = 0
+	`, warehouseUUID).Scan(&outOfStockCount)
+	stats["out_of_stock_count"] = outOfStockCount
+
+	// Recent movements (last 24 hours)
+	var recentMovements int
+	h.DB.QueryRow(`
+		SELECT COUNT(*) 
+		FROM stock_movements 
+		WHERE warehouse_id = $1 
+		AND created_at >= NOW() - INTERVAL '24 hours'
+	`, warehouseUUID).Scan(&recentMovements)
+	stats["recent_movements"] = recentMovements
+
+	c.JSON(http.StatusOK, stats)
 }

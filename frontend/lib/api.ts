@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api'
+const API_URL = process.env.NEXT_PUBLIC_API_URL || ''
 const WS_URL = API_URL.replace(/^http/, 'ws')
 
 const api = axios.create({
@@ -341,6 +341,52 @@ export const getWarehouseStats = async (id: string) => {
   return response.data
 }
 
+// Warehouse Zones API
+export const getWarehouseZones = async (warehouseId: string, params?: { status?: string; zone_type?: string }) => {
+  const response = await api.get(`/warehouses/${warehouseId}/zones`, { params })
+  return response.data
+}
+
+export const getWarehouseZone = async (id: string) => {
+  const response = await api.get(`/warehouse-zones/${id}`)
+  return response.data
+}
+
+export const createWarehouseZone = async (warehouseId: string, data: {
+  zone_name: string
+  zone_code: string
+  zone_type: string
+  capacity?: number
+  current_usage?: number
+  status?: string
+  notes?: string
+}) => {
+  const response = await api.post(`/warehouses/${warehouseId}/zones`, data)
+  return response.data
+}
+
+export const updateWarehouseZone = async (id: string, data: {
+  zone_name?: string
+  zone_type?: string
+  capacity?: number
+  current_usage?: number
+  status?: string
+  notes?: string
+}) => {
+  const response = await api.put(`/warehouse-zones/${id}`, data)
+  return response.data
+}
+
+export const deleteWarehouseZone = async (id: string) => {
+  const response = await api.delete(`/warehouse-zones/${id}`)
+  return response.data
+}
+
+export const getWarehouseZoneStats = async (id: string) => {
+  const response = await api.get(`/warehouse-zones/${id}/stats`)
+  return response.data
+}
+
 // Routes API
 export const getRoutes = async (params?: { status?: string; route_type?: string }) => {
   const response = await api.get('/routes', { params })
@@ -607,7 +653,13 @@ export const cycleCount = async (warehouseId: string, data: any) => {
   return response.data
 }
 
-export const getStockMovements = async (params?: any) => {
+export const getStockMovements = async (params?: {
+  warehouse_id?: string
+  product_id?: string
+  movement_type?: string
+  start_date?: string
+  end_date?: string
+}) => {
   const response = await api.get('/inventory/movements', { params })
   return response.data
 }
@@ -795,6 +847,55 @@ export const getPODByTrip = async (tripId: string) => {
 
 export const getPODById = async (podId: string) => {
   const response = await api.get(`/pod/${podId}`)
+  return response.data
+}
+
+// Chat Templates API
+export const getChatTemplates = async (params?: { 
+  category?: string
+  status?: string
+  search?: string
+  limit?: number
+  offset?: number
+}) => {
+  const response = await api.get('/chat/templates', { params })
+  return response.data
+}
+
+export const getChatTemplate = async (id: string) => {
+  const response = await api.get(`/chat/templates/${id}`)
+  return response.data
+}
+
+export const createChatTemplate = async (data: {
+  name: string
+  content: string
+  category: string
+}) => {
+  const response = await api.post('/chat/templates', data)
+  return response.data
+}
+
+export const updateChatTemplate = async (id: string, data: {
+  name?: string
+  content?: string
+  category?: string
+  is_active?: boolean
+}) => {
+  const response = await api.put(`/chat/templates/${id}`, data)
+  return response.data
+}
+
+export const deleteChatTemplate = async (id: string) => {
+  const response = await api.delete(`/chat/templates/${id}`)
+  return response.data
+}
+
+export const useChatTemplate = async (id: string, variables?: Record<string, string>) => {
+  const response = await api.post('/chat/templates/use', { 
+    template_id: id,
+    variables 
+  })
   return response.data
 }
 

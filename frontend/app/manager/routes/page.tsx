@@ -1,340 +1,256 @@
-'use client'
+'use client';
 
-import { useEffect, useState } from 'react'
-import { getRoutes, deleteRoute } from '@/lib/api'
-import { useRouter } from 'next/navigation'
-import Toast from '@/components/Toast'
-import { useToast } from '@/hooks/useToast'
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { getRoutes } from '@/lib/api';
+import { 
+  Navigation, 
+  Plus, 
+  Search, 
+  RefreshCw,
+  MapPin,
+  Clock,
+  Zap,
+  Eye,
+  Settings
+} from 'lucide-react';
 
 interface Route {
-  id: string
-  route_code: string
-  name: string
-  origin_warehouse_id: string
-  destination_warehouse_id: string
-  distance?: number
-  estimated_time?: number
-  status: string
-  route_type: string
-  origin_warehouse?: { name: string; address: string }
-  destination_warehouse?: { name: string; address: string }
-  created_at: string
+  id: string;
+  route_code: string;
+  name: string;
+  origin_warehouse_id: string;
+  destination_warehouse_id: string;
+  origin_warehouse?: { name: string };
+  destination_warehouse?: { name: string };
+  distance?: number;
+  estimated_time?: number;
+  status: string;
+  route_type: string;
+  created_at: string;
 }
 
 export default function RoutesPage() {
-  const router = useRouter()
-  const { toasts, removeToast, success, error } = useToast()
-  const [routes, setRoutes] = useState<Route[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filterStatus, setFilterStatus] = useState<string>('')
-  const [filterType, setFilterType] = useState<string>('')
+  const router = useRouter();
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    loadRoutes()
-  }, [filterStatus, filterType])
+    loadRoutes();
+  }, []);
 
   const loadRoutes = async () => {
     try {
-      const params: any = {}
-      if (filterStatus) params.status = filterStatus
-      if (filterType) params.route_type = filterType
-      const data = await getRoutes(params)
-      setRoutes(data)
-    } catch (err) {
-      console.error('Failed to load routes:', err)
-      error('Không thể tải danh sách tuyến đường')
+      setLoading(true);
+      const data = await getRoutes();
+      setRoutes(data);
+    } catch (error) {
+      console.error('Failed to load routes:', error);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
-  const handleDelete = async (route: Route) => {
-    if (!confirm(`Bạn có chắc muốn xóa tuyến đường ${route.name}?`)) return
-
-    try {
-      await deleteRoute(route.id)
-      success(`Đã xóa tuyến đường ${route.name}`)
-      loadRoutes()
-    } catch (err: any) {
-      error(err.response?.data?.error || 'Không thể xóa tuyến đường')
-    }
-  }
-
-  const getStatusBadge = (status: string) => {
-    const colors: Record<string, string> = {
-      active: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
-      inactive: 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200',
-      archived: 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-400',
-    }
-    const labels: Record<string, string> = {
-      active: 'Hoạt động',
-      inactive: 'Tạm dừng',
-      archived: 'Lưu trữ',
-    }
+  const filteredRoutes = routes.filter(route => {
+    if (!searchQuery) return true;
+    const query = searchQuery.toLowerCase();
     return (
-      <span className={`px-3 py-1 rounded-full text-xs font-semibold ${colors[status] || ''}`}>
-        {labels[status] || status}
-      </span>
-    )
-  }
-
-  const getTypeBadge = (type: string) => {
-    const colors: Record<string, string> = {
-      base: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
-      alternate: 'bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-400',
-    }
-    const labels: Record<string, string> = {
-      base: 'Chính',
-      alternate: 'Dự phòng',
-    }
-    return (
-      <span className={`px-2 py-1 rounded text-xs font-medium ${colors[type] || ''}`}>
-        {labels[type] || type}
-      </span>
-    )
-  }
+      route.route_code.toLowerCase().includes(query) ||
+      route.name.toLowerCase().includes(query) ||
+      route.origin_warehouse?.name.toLowerCase().includes(query) ||
+      route.destination_warehouse?.name.toLowerCase().includes(query)
+    );
+  });
 
   return (
-    <>
-      {/* Toast Notifications */}
-      {toasts.map((toast) => (
-        <Toast
-          key={toast.id}
-          message={toast.message}
-          type={toast.type}
-          onClose={() => removeToast(toast.id)}
-        />
-      ))}
-
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-white dark:text-white">Quản lý tuyến đường</h1>
-            <p className="text-gray-300 dark:text-gray-400 mt-1">
-              Tạo và quản lý các tuyến đường vận chuyển
-            </p>
-          </div>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-black dark:text-white flex items-center gap-3">
+            <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900/30 rounded-xl flex items-center justify-center">
+              <Navigation className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+            </div>
+            Quản lý tuyến đường
+          </h1>
+          <p className="text-gray-600 dark:text-gray-400 mt-2">
+            Tạo và tối ưu hóa tuyến đường vận chuyển
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={loadRoutes}
+            disabled={loading}
+            className="px-4 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-lg hover:bg-gray-50 dark:hover:bg-zinc-800 transition flex items-center gap-2 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span className="text-black dark:text-white font-medium">Làm mới</span>
+          </button>
           <button
             onClick={() => router.push('/manager/routes/create')}
-            className="px-6 py-3 bg-white dark:bg-white text-black dark:text-black rounded-xl hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors flex items-center gap-2 justify-center"
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition flex items-center gap-2"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            Tạo tuyến đường mới
+            <Plus className="w-4 h-4" />
+            Tạo tuyến mới
           </button>
         </div>
+      </div>
 
-        {/* Filters */}
-        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="flex items-center gap-4 flex-1">
-              <label className="text-sm font-semibold text-black dark:text-white flex items-center gap-2">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
-                  />
-                </svg>
-                Bộ lọc:
-              </label>
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="px-4 py-2 bg-white dark:bg-black border border-gray-300 dark:border-white/20 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-white"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="active">Hoạt động</option>
-                <option value="inactive">Tạm dừng</option>
-                <option value="archived">Lưu trữ</option>
-              </select>
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="px-4 py-2 bg-white dark:bg-black border border-gray-300 dark:border-white/20 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-white"
-              >
-                <option value="">Tất cả loại</option>
-                <option value="base">Tuyến chính</option>
-                <option value="alternate">Tuyến dự phòng</option>
-              </select>
-            </div>
-            {(filterStatus || filterType) && (
-              <button
-                onClick={() => {
-                  setFilterStatus('')
-                  setFilterType('')
-                }}
-                className="text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors flex items-center gap-1"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-                Xóa bộ lọc
-              </button>
-            )}
-          </div>
+      {/* Search Bar */}
+      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Tìm kiếm theo mã tuyến, tên, điểm đi/đến..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2.5 bg-gray-50 dark:bg-black/50 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+          />
         </div>
+      </div>
 
-        {/* Routes List */}
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
-          </div>
-        ) : routes.length === 0 ? (
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-12 text-center">
-            <svg
-              className="w-16 h-16 mx-auto text-gray-300 dark:text-gray-700 mb-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
-              />
-            </svg>
-            <p className="text-gray-500 dark:text-gray-400 text-lg">Chưa có tuyến đường nào</p>
+      {/* Routes List */}
+      {loading ? (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-12 text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+          <p className="mt-4 text-gray-600 dark:text-gray-400">Đang tải...</p>
+        </div>
+      ) : filteredRoutes.length === 0 ? (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-sm p-12 text-center">
+          <Navigation className="w-16 h-16 text-gray-400 dark:text-gray-600 mx-auto mb-4" />
+          <h3 className="text-lg font-semibold text-black dark:text-white mb-2">
+            {searchQuery ? 'Không tìm thấy tuyến đường' : 'Chưa có tuyến đường'}
+          </h3>
+          <p className="text-gray-600 dark:text-gray-400 mb-4">
+            {searchQuery ? 'Thử tìm kiếm với từ khóa khác' : 'Tạo tuyến đường mới để bắt đầu'}
+          </p>
+          {!searchQuery && (
             <button
               onClick={() => router.push('/manager/routes/create')}
-              className="mt-4 px-6 py-2 bg-white dark:bg-white text-black dark:text-black rounded-lg hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors"
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition inline-flex items-center gap-2"
             >
-              Tạo tuyến đường đầu tiên
+              <Plus className="w-4 h-4" />
+              Tạo tuyến mới
             </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {routes.map((route) => (
-              <div
-                key={route.id}
-                className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
-                onClick={() => router.push(`/manager/routes/${route.id}`)}
-              >
-                {/* Header */}
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-1">
-                    <h3 className="text-lg font-semibold text-black dark:text-white mb-1">
-                      {route.name}
-                    </h3>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{route.route_code}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {getTypeBadge(route.route_type)}
-                    {getStatusBadge(route.status)}
-                  </div>
-                </div>
-
-                {/* Route Info */}
-                <div className="space-y-3 mb-4">
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                      <svg
-                        className="w-4 h-4 text-green-600 dark:text-green-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M5 10l7-7m0 0l7 7m-7-7v18"
-                        />
-                      </svg>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4">
+          {filteredRoutes.map((route) => (
+            <div
+              key={route.id}
+              className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-4 md:p-6 hover:border-indigo-500 dark:hover:border-indigo-400 hover:shadow-lg transition-all group"
+            >
+              <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+                <div className="flex-1">
+                  {/* Header */}
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/30 rounded-lg flex items-center justify-center">
+                      <Navigation className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-gray-500 dark:text-gray-400">Điểm đi</p>
-                      <p className="text-sm font-medium text-black dark:text-white truncate">
-                        {route.origin_warehouse?.name || '—'}
+                    <div>
+                      <h3 className="text-lg font-bold text-black dark:text-white">
+                        {route.name}
+                      </h3>
+                      <p className="text-sm text-gray-600 dark:text-gray-400">
+                        Mã: {route.route_code}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                      <svg
-                        className="w-4 h-4 text-red-600 dark:text-red-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M19 14l-7 7m0 0l-7-7m7 7V3"
-                        />
-                      </svg>
+                  {/* Route Info */}
+                  <div className="flex items-center gap-6 mb-4">
+                    <div className="flex items-center gap-2">
+                      <div className="w-3 h-3 bg-green-500 rounded-full"></div>
+                      <span className="text-sm font-medium text-black dark:text-white">
+                        {route.origin_warehouse?.name || 'Điểm đi'}
+                      </span>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-gray-500 dark:text-gray-400">Điểm đến</p>
-                      <p className="text-sm font-medium text-black dark:text-white truncate">
-                        {route.destination_warehouse?.name || '—'}
-                      </p>
+                    <div className="flex-1 border-t-2 border-dashed border-gray-300 dark:border-gray-700"></div>
+                    <div className="flex items-center gap-2">
+                      <div className="w-3 h-3 bg-red-500 rounded-full"></div>
+                      <span className="text-sm font-medium text-black dark:text-white">
+                        {route.destination_warehouse?.name || 'Điểm đến'}
+                      </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Stats */}
-                <div className="flex items-center gap-4 pt-4 border-t border-gray-200 dark:border-white/10">
-                  {route.distance && (
-                    <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
-                        />
-                      </svg>
-                      {route.distance.toFixed(1)} km
-                    </div>
-                  )}
-                  {route.estimated_time && (
-                    <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                      </svg>
-                      {route.estimated_time} phút
-                    </div>
-                  )}
+                  {/* Metrics */}
+                  <div className="flex items-center gap-6">
+                    {route.distance && (
+                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                        <MapPin className="w-4 h-4" />
+                        <span>{route.distance} km</span>
+                      </div>
+                    )}
+                    {route.estimated_time && (
+                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                        <Clock className="w-4 h-4" />
+                        <span>{Math.floor(route.estimated_time / 60)}h {route.estimated_time % 60}m</span>
+                      </div>
+                    )}
+                    <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
+                      route.status === 'active'
+                        ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400'
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-400'
+                    }`}>
+                      {route.status === 'active' ? 'Đang dùng' : 'Không dùng'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2 mt-4 pt-4 border-t border-gray-200 dark:border-white/10">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      router.push(`/manager/routes/${route.id}`)
-                    }}
-                    className="flex-1 px-4 py-2 text-sm font-medium text-black dark:text-white border border-gray-300 dark:border-white/20 rounded-lg hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
-                  >
-                    Xem chi tiết
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleDelete(route)
-                    }}
-                    className="px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 border border-red-300 dark:border-red-500/30 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                  >
-                    Xóa
-                  </button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  {/* Mobile: Always visible, Desktop: Show on hover */}
+                  <div className="flex sm:hidden items-center gap-2">
+                    <button
+                      onClick={() => router.push(`/manager/routes/${route.id}`)}
+                      className="flex-1 px-3 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center justify-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Chi tiết
+                    </button>
+                    <button
+                      onClick={() => router.push(`/manager/routes/${route.id}/optimize`)}
+                      className="flex-1 px-3 py-2 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white rounded-lg transition text-xs font-bold flex items-center justify-center gap-1 shadow-md"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      Tối ưu
+                    </button>
+                  </div>
+                  
+                  {/* Desktop: Show on hover */}
+                  <div className="hidden sm:flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => router.push(`/manager/routes/${route.id}`)}
+                      className="p-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition"
+                      title="Xem chi tiết"
+                    >
+                      <Eye className="w-4 h-4 text-gray-600 dark:text-gray-400" />
+                    </button>
+                    <button
+                      onClick={() => router.push(`/manager/routes/${route.id}/optimize`)}
+                      className="p-2 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 rounded-lg transition shadow-md"
+                      title="Tối ưu hóa"
+                    >
+                      <Zap className="w-4 h-4 text-white" />
+                    </button>
+                    <button
+                      onClick={() => router.push(`/manager/routes/${route.id}/edit`)}
+                      className="p-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition"
+                      title="Chỉnh sửa"
+                    >
+                      <Settings className="w-4 h-4 text-gray-600 dark:text-gray-400" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
-  )
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

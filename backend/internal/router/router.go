@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
+func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.Engine {
 	r := gin.Default()
 
 	// Error handler middleware (must be first)
@@ -42,12 +42,14 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 	driverHandler := &handlers.DriverHandler{DB: db}
 	fuelHandler := &handlers.FuelHandler{DB: db}
 	warehouseHandler := &handlers.WarehouseHandler{DB: db}
+	warehouseZoneHandler := &handlers.WarehouseZoneHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 	settingHandler := &handlers.SettingHandler{DB: db}
 	productHandler := &handlers.ProductHandler{DB: db}
 	inventoryHandler := &handlers.InventoryHandler{DB: db}
 	sosHandler := &handlers.SOSHandler{DB: db}
 	routeOptimizationHandler := &handlers.RouteOptimizationHandler{DB: db}
+	invoiceOCRHandler := handlers.NewInvoiceOCRHandler(db, aiServiceURL, "./uploads")
 
 	// Public routes
 	api := r.Group("/api")
@@ -188,6 +190,12 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.GET("/fuel/statistics", fuelHandler.GetFuelStatistics)
 		protected.GET("/vehicles/:id/fuel-status", fuelHandler.GetVehicleFuelStatus)
 
+		// Invoice OCR (AI-powered invoice extraction)
+		protected.POST("/invoices/upload", auth.RoleMiddleware("driver"), invoiceOCRHandler.UploadInvoice)
+		protected.GET("/invoices/:id", invoiceOCRHandler.GetInvoice)
+		protected.PUT("/invoices/:id/verify", auth.RoleMiddleware("admin", "manager"), invoiceOCRHandler.VerifyInvoice)
+		protected.GET("/invoices", invoiceOCRHandler.ListInvoices)
+
 		// Warehouses (Admin and Manager)
 		protected.GET("/warehouses", warehouseHandler.GetWarehouses)
 		protected.GET("/warehouses/:id", warehouseHandler.GetWarehouse)
@@ -195,6 +203,15 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/warehouses", auth.RoleMiddleware("admin", "manager"), warehouseHandler.CreateWarehouse)
 		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.UpdateWarehouse)
 		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin", "manager"), warehouseHandler.DeleteWarehouse)
+
+		// Warehouse Zones (Admin and Manager)
+		protected.GET("/warehouses/:id/zones", warehouseZoneHandler.GetWarehouseZones)
+		protected.GET("/warehouses/:id/zones/available-capacity", warehouseZoneHandler.GetWarehouseAvailableCapacity)
+		protected.POST("/warehouses/:id/zones", auth.RoleMiddleware("admin", "manager"), warehouseZoneHandler.CreateWarehouseZone)
+		protected.GET("/warehouse-zones/:id", warehouseZoneHandler.GetWarehouseZone)
+		protected.GET("/warehouse-zones/:id/stats", warehouseZoneHandler.GetWarehouseZoneStats)
+		protected.PUT("/warehouse-zones/:id", auth.RoleMiddleware("admin", "manager"), warehouseZoneHandler.UpdateWarehouseZone)
+		protected.DELETE("/warehouse-zones/:id", auth.RoleMiddleware("admin", "manager"), warehouseZoneHandler.DeleteWarehouseZone)
 
 		// Products (Admin and Manager)
 		protected.GET("/products", productHandler.GetProducts)
@@ -235,8 +252,16 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service) *gin.Engine {
 		protected.POST("/chat/rooms/:room_id/messages", chatHandler.SendMessage)
 		protected.POST("/chat/messages/read", chatHandler.MarkAsRead)
 		protected.DELETE("/chat/messages/:message_id", chatHandler.DeleteMessage)
-		protected.GET("/chat/templates", chatHandler.GetTemplates)
-		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "manager"), chatHandler.CreateTemplate)
+		
+		// Chat Templates
+		chatTemplateHandler := &handlers.ChatTemplateHandler{DB: db}
+		protected.GET("/chat/templates", chatTemplateHandler.GetTemplates)
+		protected.GET("/chat/templates/categories", chatTemplateHandler.GetCategories)
+		protected.GET("/chat/templates/:id", chatTemplateHandler.GetTemplate)
+		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.CreateTemplate)
+		protected.PUT("/chat/templates/:id", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.UpdateTemplate)
+		protected.DELETE("/chat/templates/:id", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.DeleteTemplate)
+		protected.POST("/chat/templates/use", chatTemplateHandler.UseTemplate)
 
 		// POD (Proof of Delivery) System
 		podHandler := handlers.NewPODHandler(db)

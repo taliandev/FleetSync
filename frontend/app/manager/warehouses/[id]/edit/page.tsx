@@ -39,9 +39,9 @@ export default function EditWarehousePage() {
         address: data.address,
         latitude: data.latitude || 10.8231, // Default: Ho Chi Minh City
         longitude: data.longitude || 106.6297,
-        capacity: data.capacity?.toString() || '',
-        manager_name: data.manager_name || '',
-        manager_phone: data.manager_phone || '',
+        capacity: data.total_capacity?.toString() || '',
+        manager_name: data.contact_person || '',
+        manager_phone: data.contact_phone || '',
       })
     } catch (err) {
       error('Không thể tải thông tin kho')
@@ -68,14 +68,25 @@ export default function EditWarehousePage() {
 
     setSubmitting(true)
     try {
-      await updateWarehouse(warehouseId, {
+      const updateData: any = {
         name: formData.name.trim(),
         address: formData.address.trim(),
         latitude: formData.latitude,
         longitude: formData.longitude,
-        contact_person: formData.manager_name.trim() || undefined,
-        contact_phone: formData.manager_phone.trim() || undefined,
-      })
+      }
+
+      // Add optional fields
+      if (formData.manager_name.trim()) {
+        updateData.contact_person = formData.manager_name.trim()
+      }
+      if (formData.manager_phone.trim()) {
+        updateData.contact_phone = formData.manager_phone.trim()
+      }
+      if (formData.capacity && formData.capacity.trim() !== '') {
+        updateData.total_capacity = parseFloat(formData.capacity)
+      }
+
+      await updateWarehouse(warehouseId, updateData)
       success('Cập nhật kho thành công!')
       setTimeout(() => {
         router.push(`/manager/warehouses/${warehouseId}`)

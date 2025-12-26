@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { X, Send, MapPin, Smile, Paperclip, Phone, Video, Info } from 'lucide-react';
+import { X, Send, MapPin, Smile, Paperclip, Phone, Video, Info, Sparkles } from 'lucide-react';
+import TemplatePicker from './TemplatePicker';
 
 interface ChatMessage {
   id: string;
@@ -38,6 +39,7 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [currentUserId, setCurrentUserId] = useState<string>('');
 
@@ -343,6 +345,13 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
           <div className="flex items-end gap-3">
             <div className="flex gap-1">
               <button
+                onClick={() => setShowTemplatePicker(true)}
+                className="p-2.5 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-full transition-all hover:scale-110"
+                title="Chọn template"
+              >
+                <Sparkles className="w-5 h-5" />
+              </button>
+              <button
                 className="p-2.5 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-full transition-all hover:scale-110"
                 title="Đính kèm file"
               >
@@ -386,6 +395,17 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
           </p>
         </div>
       </div>
+
+      {/* Template Picker Modal */}
+      {showTemplatePicker && (
+        <TemplatePicker
+          onSelect={(content) => {
+            setInputText(content);
+            setShowTemplatePicker(false);
+          }}
+          onClose={() => setShowTemplatePicker(false)}
+        />
+      )}
     </div>
   );
 }
