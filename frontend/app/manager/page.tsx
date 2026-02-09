@@ -20,22 +20,9 @@ export default function ManagerDashboard() {
   const [showModal, setShowModal] = useState(false)
 
   useEffect(() => {
-    try {
-      const token = localStorage.getItem('token')
-      if (token) {
-        setAuthToken(token)
-      } else {
-        const stored = localStorage.getItem('auth-storage')
-        if (stored) {
-          const parsed = JSON.parse(stored)
-          if (parsed?.state?.token) {
-            setAuthToken(parsed.state.token)
-          }
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load auth token', error)
-    }
+    // No need to get token from localStorage anymore
+    // Cookies are sent automatically with credentials: 'include'
+    setAuthToken('cookie-based') // Just a flag to indicate auth is ready
   }, [])
 
   useEffect(() => {
@@ -112,9 +99,9 @@ export default function ManagerDashboard() {
   const loadTrips = async () => {
     try {
       const data = await getTrips()
-      setTrips(data)
+      setTrips(data || [])
       // Filter active trips (in_progress)
-      const active = data.filter((t: any) => t.status === 'in_progress')
+      const active = (data || []).filter((t: any) => t.status === 'in_progress')
       setActiveTrips(active)
       if (active.length === 0) {
         setLatestLocations({})
@@ -140,6 +127,8 @@ export default function ManagerDashboard() {
       }
     } catch (error) {
       console.error('Failed to load trips:', error)
+      setTrips([])
+      setActiveTrips([])
     } finally {
       setLoading(false)
     }
@@ -262,7 +251,7 @@ export default function ManagerDashboard() {
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold text-black dark:text-white">Tất cả chuyến</h3>
                   <span className="px-2 py-1 bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-300 text-xs font-medium rounded-full">
-                    {trips.length}
+                    {trips?.length || 0}
                   </span>
                 </div>
               </div>
@@ -271,7 +260,7 @@ export default function ManagerDashboard() {
                   <div className="flex items-center justify-center py-8">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-black dark:border-white"></div>
                   </div>
-                ) : trips.length === 0 ? (
+                ) : !trips || trips.length === 0 ? (
                   <div className="text-center py-8">
                     <svg className="w-12 h-12 mx-auto text-gray-300 dark:text-gray-700 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />

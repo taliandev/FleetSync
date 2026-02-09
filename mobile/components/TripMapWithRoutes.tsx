@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { ThemedText } from './themed-text';
+import { VIETNAM_BOUNDS, ZOOM_LEVELS } from '@/lib/vietnam-map-config';
 
 type Location = {
 	latitude: number;
@@ -48,6 +49,8 @@ export function TripMapWithRoutes({
 				initialRegion={region}
 				region={region}
 				provider={PROVIDER_GOOGLE}
+				minZoomLevel={ZOOM_LEVELS.min}
+				maxZoomLevel={ZOOM_LEVELS.max}
 			>
 				{/* Origin Warehouse Marker */}
 				{validOrigin && (

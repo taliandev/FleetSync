@@ -17,19 +17,37 @@ type UserHandler struct {
 	DB *sql.DB
 }
 
-// GetUsers retrieves all users (Admin only)
+// GetUsers retrieves all users (Admin sees all, Company Admin sees only their company)
 func (h *UserHandler) GetUsers(c *gin.Context) {
 	role := c.Query("role")
 	status := c.Query("status")
+	
+	// Get current user's role and company from context (set by auth middleware)
+	userRole := c.GetString("userRole")
+	
+	// Get company ID as UUID (not string!)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
 
 	query := `
-		SELECT id, email, full_name, phone, role, status, created_at, updated_at
+		SELECT id, email, full_name, phone, role, company_id, status, created_at, updated_at
 		FROM users
 		WHERE 1=1
 	`
 
 	args := []interface{}{}
 	argPos := 1
+	
+	// Company Admin can only see users in their company
+	if userRole == "company_admin" && userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if role != "" {
 		query += fmt.Sprintf(" AND role = $%d", argPos)
@@ -57,7 +75,7 @@ func (h *UserHandler) GetUsers(c *gin.Context) {
 		var user models.User
 		err := rows.Scan(
 			&user.ID, &user.Email, &user.FullName, &user.Phone,
-			&user.Role, &user.Status, &user.CreatedAt, &user.UpdatedAt,
+			&user.Role, &user.CompanyID, &user.Status, &user.CreatedAt, &user.UpdatedAt,
 		)
 		if err != nil {
 			continue
@@ -103,16 +121,44 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 // CreateUser creates a new user (Admin only)
 func (h *UserHandler) CreateUser(c *gin.Context) {
 	var req struct {
-		Email    string `json:"email" binding:"required,email"`
-		Password string `json:"password" binding:"required,min=6"`
-		FullName string `json:"full_name" binding:"required"`
-		Phone    string `json:"phone"`
-		Role     string `json:"role" binding:"required,oneof=admin manager driver"`
+		Email     string     `json:"email" binding:"required,email"`
+		Password  string     `json:"password" binding:"required,min=6"`
+		FullName  string     `json:"full_name" binding:"required"`
+		Phone     string     `json:"phone"`
+		Role      string     `json:"role" binding:"required,oneof=admin manager driver warehouse_manager company_admin dispatcher"`
+		CompanyID *uuid.UUID `json:"company_id"` // Optional: for company_admin, warehouse_manager
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	
+	// Get current user's role and company from context
+	userRole := c.GetString("userRole")
+	
+	// Get company ID as UUID (not string!)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	// Company Admin can only create users in their own company
+	if userRole == "company_admin" {
+		if userCompanyID == nil {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Company admin must have a company"})
+			return
+		}
+		// Force company_id to be the same as the creator's company
+		req.CompanyID = userCompanyID
+		
+		// Company Admin cannot create other company admins or system admins
+		if req.Role == "admin" || req.Role == "company_admin" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot create admin or company_admin users"})
+			return
+		}
 	}
 
 	// Hash password
@@ -124,9 +170,9 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 
 	// Insert user
 	query := `
-		INSERT INTO users (email, password_hash, full_name, phone, role, status)
-		VALUES ($1, $2, $3, $4, $5, 'active')
-		RETURNING id, email, full_name, phone, role, status, created_at
+		INSERT INTO users (email, password_hash, full_name, phone, role, company_id, status)
+		VALUES ($1, $2, $3, $4, $5, $6, 'active')
+		RETURNING id, email, full_name, phone, role, company_id, status, created_at
 	`
 
 	var user models.User
@@ -136,10 +182,10 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	}
 
 	err = h.DB.QueryRow(query,
-		req.Email, passwordHash, req.FullName, phone, req.Role,
+		req.Email, passwordHash, req.FullName, phone, req.Role, req.CompanyID,
 	).Scan(
 		&user.ID, &user.Email, &user.FullName, &user.Phone,
-		&user.Role, &user.Status, &user.CreatedAt,
+		&user.Role, &user.CompanyID, &user.Status, &user.CreatedAt,
 	)
 
 	if err != nil {
@@ -154,13 +200,47 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	c.JSON(http.StatusCreated, user)
 }
 
-// UpdateUser updates user information (Admin only)
+// UpdateUser updates user information (Admin and Company Admin)
 func (h *UserHandler) UpdateUser(c *gin.Context) {
 	userID := c.Param("id")
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
+	}
+	
+	// Get current user's role and company from context
+	userRole := c.GetString("userRole")
+	
+	// Get company ID as UUID (not string!)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	// Company Admin can only update users in their company
+	if userRole == "company_admin" {
+		// First, check if the target user belongs to the same company
+		var targetUserCompanyID *uuid.UUID
+		checkQuery := "SELECT company_id FROM users WHERE id = $1"
+		err := h.DB.QueryRow(checkQuery, userUUID).Scan(&targetUserCompanyID)
+		
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+			return
+		}
+		
+		// Check if user belongs to the same company
+		if targetUserCompanyID == nil || userCompanyID == nil || *targetUserCompanyID != *userCompanyID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot update users from other companies"})
+			return
+		}
 	}
 
 	var req struct {
@@ -173,6 +253,14 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	
+	// Company Admin cannot change role to admin or company_admin
+	if userRole == "company_admin" && req.Role != nil {
+		if *req.Role == "admin" || *req.Role == "company_admin" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot set role to admin or company_admin"})
+			return
+		}
 	}
 
 	// Build update query dynamically
@@ -228,13 +316,54 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "User updated successfully"})
 }
 
-// DeleteUser deletes a user (Admin only)
+// DeleteUser deletes a user (Admin and Company Admin)
 func (h *UserHandler) DeleteUser(c *gin.Context) {
 	userID := c.Param("id")
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
+	}
+	
+	// Get current user's role and company from context
+	userRole := c.GetString("userRole")
+	
+	// Get company ID as UUID (not string!)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	// Company Admin can only delete users in their company
+	if userRole == "company_admin" {
+		// First, check if the target user belongs to the same company
+		var targetUserCompanyID *uuid.UUID
+		var targetUserRole string
+		checkQuery := "SELECT company_id, role FROM users WHERE id = $1"
+		err := h.DB.QueryRow(checkQuery, userUUID).Scan(&targetUserCompanyID, &targetUserRole)
+		
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+			return
+		}
+		
+		// Check if user belongs to the same company
+		if targetUserCompanyID == nil || userCompanyID == nil || *targetUserCompanyID != *userCompanyID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot delete users from other companies"})
+			return
+		}
+		
+		// Company Admin cannot delete other company admins or system admins
+		if targetUserRole == "admin" || targetUserRole == "company_admin" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Cannot delete admin or company_admin users"})
+			return
+		}
 	}
 
 	// Soft delete by setting status to inactive

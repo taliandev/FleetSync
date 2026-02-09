@@ -16,6 +16,8 @@ type Warehouse struct {
 	ContactPerson      *string   `json:"contact_person" db:"contact_person"`
 	ContactPhone       *string   `json:"contact_phone" db:"contact_phone"`
 	Status             string    `json:"status" db:"status"`
+	Region             *string   `json:"region" db:"region"`
+	ManagerID          *string   `json:"manager_id" db:"manager_id"`
 	TotalCapacity      *float64  `json:"total_capacity" db:"total_capacity"`
 	CapacityUnit       *string   `json:"capacity_unit" db:"capacity_unit"`
 	CurrentUtilization *float64  `json:"current_utilization" db:"current_utilization"`
@@ -31,4 +33,6 @@ type CreateWarehouseRequest struct {
 	Longitude     float64 `json:"longitude" binding:"required"`
 	ContactPerson *string `json:"contact_person"`
 	ContactPhone  *string `json:"contact_phone"`
+	Region        *string `json:"region"`
+	ManagerID     *string `json:"manager_id"`
 }

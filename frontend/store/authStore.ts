@@ -5,16 +5,17 @@ interface User {
   id: string
   email: string
   full_name: string
-  role: 'admin' | 'manager' | 'driver'
+  role: 'admin' | 'company_admin' | 'dispatcher' | 'warehouse_manager' | 'manager' | 'driver'
   status: string
+  company_id?: string
+  warehouse_ids?: string[]
 }
 
 interface AuthState {
-  token: string | null
   user: User | null
   isAuthenticated: boolean
   _hasHydrated: boolean
-  setAuth: (token: string, user: User) => void
+  setAuth: (user: User) => void
   logout: () => void
   setHasHydrated: (value: boolean) => void
 }
@@ -22,25 +23,30 @@ interface AuthState {
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
-      token: null,
       user: null,
       isAuthenticated: false,
       _hasHydrated: false,
-      setAuth: (token, user) => {
-        if (typeof window !== 'undefined') {
-          try {
-            localStorage.setItem('token', token)
-          } catch {}
-        }
-        set({ token, user, isAuthenticated: true })
+      setAuth: (user) => {
+        console.log('[AuthStore] Setting auth:', { user })
+        // Token is now in httpOnly cookie, managed by backend
+        // We only store user info in localStorage
+        set({ user, isAuthenticated: true })
       },
       logout: () => {
+        console.log('[AuthStore] Logging out')
+        // Call backend logout endpoint to clear httpOnly cookie
+        fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api'}/auth/logout`, {
+          method: 'POST',
+          credentials: 'include'
+        }).catch(err => console.error('Logout API call failed:', err))
+        
+        // Clear user info from localStorage
+        set({ user: null, isAuthenticated: false })
+        
+        // Redirect to login
         if (typeof window !== 'undefined') {
-          try {
-            localStorage.removeItem('token')
-          } catch {}
+          window.location.href = '/login'
         }
-        set({ token: null, user: null, isAuthenticated: false })
       },
       setHasHydrated: (value) => {
         set({ _hasHydrated: value })
@@ -67,8 +73,8 @@ export const useAuthStore = create<AuthState>()(
           
           if (!state) return
           
-          // Update isAuthenticated based on token after rehydration
-          if (state.token && state.user) {
+          // Update isAuthenticated based on user after rehydration
+          if (state.user) {
             state.isAuthenticated = true
           } else {
             state.isAuthenticated = false

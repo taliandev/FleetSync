@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { VIETNAM_BOUNDS, VIETNAM_CENTER, ZOOM_LEVELS } from '@/lib/vietnam-map-config'
 
 // Fix for default marker icons in Next.js
 import icon from 'leaflet/dist/images/marker-icon.png'
@@ -48,8 +49,8 @@ export default function MapView({ trips, gpsLocations = [] }: MapViewProps) {
     setMounted(true)
   }, [])
 
-  // Default center to Hanoi, Vietnam
-  const defaultCenter: [number, number] = [21.0285, 105.8542]
+  // Default center to Vietnam center
+  const defaultCenter: [number, number] = [VIETNAM_CENTER.lat, VIETNAM_CENTER.lng]
   
   // Get active trips with GPS locations
   const activeTrips = trips.filter((trip) => trip.status === 'in_progress')
@@ -87,9 +88,13 @@ export default function MapView({ trips, gpsLocations = [] }: MapViewProps) {
     <div className="w-full h-full rounded-lg overflow-hidden">
       <MapContainer
         center={mapCenter}
-        zoom={6}
+        zoom={ZOOM_LEVELS.country}
         style={{ height: '100%', width: '100%' }}
         scrollWheelZoom={true}
+        minZoom={ZOOM_LEVELS.min}
+        maxZoom={ZOOM_LEVELS.max}
+        maxBounds={VIETNAM_BOUNDS.leaflet}
+        maxBoundsViscosity={1.0}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

@@ -27,7 +27,7 @@ export default function Header() {
   }
 
   const navItems = [
-    { label: t('header.services'), action: () => scrollToSection('demo') },
+    { label: t('header.services'), action: () => router.push('/landing/services') },
     { label: t('header.pricing'), action: () => scrollToSection('pricing') },
   ]
 

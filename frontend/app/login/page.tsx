@@ -20,18 +20,57 @@ export default function LoginPage() {
 
     try {
       const response = await login({ email, password })
-      setAuth(response.token, response.user)
-
-      if (response.user.role === 'admin') {
-        router.push('/admin')
-      } else if (response.user.role === 'manager') {
-        router.push('/manager')
-      } else {
-        setError('Driver must use mobile app')
+      console.log('[Login] Response:', { user: response.user })
+      
+      // Backend sets httpOnly cookie automatically
+      // Just store user info in store (no token)
+      setAuth(response.user)
+      
+      // Wait a bit for store to persist to localStorage
+      await new Promise(resolve => setTimeout(resolve, 100))
+      
+      // Determine redirect path based on role
+      let redirectPath = '/unauthorized'
+      
+      switch (response.user.role) {
+        case 'admin':
+          redirectPath = '/admin'
+          break
+        
+        case 'company_admin':
+          redirectPath = '/company'
+          break
+        
+        case 'dispatcher':
+          redirectPath = '/dispatch'
+          break
+        
+        case 'warehouse_manager':
+          redirectPath = '/warehouse'
+          break
+        
+        case 'manager':
+          redirectPath = '/manager'
+          break
+        
+        case 'driver':
+          setError('Drivers must use the mobile app to login')
+          setLoading(false)
+          return
+        
+        default:
+          setError(`Unknown role: ${response.user.role}. Please contact support.`)
+          setLoading(false)
+          return
       }
+      
+      // Use window.location.href for hard navigation to ensure middleware gets cookie
+      console.log('[Login] Redirecting to:', redirectPath)
+      window.location.href = redirectPath
+      
     } catch (err: any) {
+      console.error('[Login] Error:', err)
       setError(err.response?.data?.error || 'Login failed')
-    } finally {
       setLoading(false)
     }
   }

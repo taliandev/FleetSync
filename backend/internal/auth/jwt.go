@@ -20,14 +20,21 @@ func getJWTSecret() string {
 }
 
 type Claims struct {
-	UserID uuid.UUID `json:"user_id"`
-	Email  string    `json:"email"`
-	Role   string    `json:"role"`
+	UserID       uuid.UUID     `json:"user_id"`
+	Email        string        `json:"email"`
+	Role         string        `json:"role"`
+	CompanyID    *uuid.UUID    `json:"company_id,omitempty"`
+	WarehouseIDs []uuid.UUID   `json:"warehouse_ids,omitempty"`
 	jwt.RegisteredClaims
 }
 
 // GenerateToken generates a JWT token for a user
 func GenerateToken(userID uuid.UUID, email, role string) (string, error) {
+	return GenerateTokenWithCompany(userID, email, role, nil, nil)
+}
+
+// GenerateTokenWithCompany generates a JWT token with company and warehouse info
+func GenerateTokenWithCompany(userID uuid.UUID, email, role string, companyID *uuid.UUID, warehouseIDs []uuid.UUID) (string, error) {
 	expiryHours := 24
 	if os.Getenv("JWT_EXPIRY_HOURS") != "" {
 		// Parse from env if needed
@@ -36,9 +43,11 @@ func GenerateToken(userID uuid.UUID, email, role string) (string, error) {
 
 	expirationTime := time.Now().Add(time.Duration(expiryHours) * time.Hour)
 	claims := &Claims{
-		UserID: userID,
-		Email:  email,
-		Role:   role,
+		UserID:       userID,
+		Email:        email,
+		Role:         role,
+		CompanyID:    companyID,
+		WarehouseIDs: warehouseIDs,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expirationTime),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

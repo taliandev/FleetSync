@@ -18,16 +18,31 @@ type VehicleHandler struct {
 
 // GetVehicles retrieves all vehicles
 func (h *VehicleHandler) GetVehicles(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	status := c.Query("status")
 
 	query := `
-		SELECT id, license_plate, vehicle_type, payload_capacity, status, created_at, updated_at
+		SELECT id, license_plate, vehicle_type, payload_capacity, status, created_at, updated_at, company_id
 		FROM vehicles
 		WHERE 1=1
 	`
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if status != "" {
 		query += fmt.Sprintf(" AND status = $%d", argPos)
@@ -47,10 +62,11 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	vehicles := []models.Vehicle{}
 	for rows.Next() {
 		var vehicle models.Vehicle
+		var companyID *uuid.UUID
 		err := rows.Scan(
 			&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
 			&vehicle.PayloadCapacity, &vehicle.Status,
-			&vehicle.CreatedAt, &vehicle.UpdatedAt,
+			&vehicle.CreatedAt, &vehicle.UpdatedAt, &companyID,
 		)
 		if err != nil {
 			continue
@@ -136,6 +152,19 @@ func (h *VehicleHandler) GetVehicle(c *gin.Context) {
 
 // CreateVehicle creates a new vehicle (Admin only)
 func (h *VehicleHandler) CreateVehicle(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Company ID required"})
+		return
+	}
+
 	var req models.CreateVehicleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -143,13 +172,13 @@ func (h *VehicleHandler) CreateVehicle(c *gin.Context) {
 	}
 
 	query := `
-		INSERT INTO vehicles (license_plate, vehicle_type, payload_capacity, status)
-		VALUES ($1, $2, $3, 'available')
+		INSERT INTO vehicles (license_plate, vehicle_type, payload_capacity, status, company_id)
+		VALUES ($1, $2, $3, 'available', $4)
 		RETURNING id, license_plate, vehicle_type, payload_capacity, status, created_at
 	`
 
 	var vehicle models.Vehicle
-	err := h.DB.QueryRow(query, req.LicensePlate, req.VehicleType, req.PayloadCapacity).Scan(
+	err := h.DB.QueryRow(query, req.LicensePlate, req.VehicleType, req.PayloadCapacity, *userCompanyID).Scan(
 		&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
 		&vehicle.PayloadCapacity, &vehicle.Status, &vehicle.CreatedAt,
 	)
@@ -168,6 +197,14 @@ func (h *VehicleHandler) CreateVehicle(c *gin.Context) {
 
 // UpdateVehicle updates vehicle information (Admin only)
 func (h *VehicleHandler) UpdateVehicle(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	vehicleID := c.Param("id")
 	vehicleUUID, err := uuid.Parse(vehicleID)
 	if err != nil {
@@ -209,12 +246,16 @@ func (h *VehicleHandler) UpdateVehicle(c *gin.Context) {
 	}
 
 	updates = append(updates, "updated_at = CURRENT_TIMESTAMP")
-	updates = append(updates, fmt.Sprintf("id = $%d", argPos))
-	args = append(args, vehicleUUID)
 
-	query := "UPDATE vehicles SET " + strings.Join(updates[:len(updates)-1], ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
-	args = args[:len(args)-1]
+	query := "UPDATE vehicles SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
 	args = append(args, vehicleUUID)
+	argPos++
+
+	// Add company isolation filter
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+	}
 
 	result, err := h.DB.Exec(query, args...)
 	if err != nil {
@@ -233,6 +274,14 @@ func (h *VehicleHandler) UpdateVehicle(c *gin.Context) {
 
 // DeleteVehicle deletes a vehicle (Admin only)
 func (h *VehicleHandler) DeleteVehicle(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	vehicleID := c.Param("id")
 	vehicleUUID, err := uuid.Parse(vehicleID)
 	if err != nil {
@@ -240,9 +289,16 @@ func (h *VehicleHandler) DeleteVehicle(c *gin.Context) {
 		return
 	}
 
-	// Soft delete by setting status to inactive
+	// Soft delete by setting status to inactive with company isolation
 	query := "UPDATE vehicles SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = $1"
-	result, err := h.DB.Exec(query, vehicleUUID)
+	args := []interface{}{vehicleUUID}
+	
+	if userCompanyID != nil {
+		query += " AND company_id = $2"
+		args = append(args, *userCompanyID)
+	}
+	
+	result, err := h.DB.Exec(query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete vehicle"})
 		return

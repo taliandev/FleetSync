@@ -52,18 +52,18 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
   useEffect(() => {
     const fetchRoom = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const userStr = localStorage.getItem('user');
+        const userStr = localStorage.getItem('auth-storage');
         if (userStr) {
-          const user = JSON.parse(userStr);
-          setCurrentUserId(user.id);
-          console.log('Current User ID:', user.id, 'Role:', user.role);
+          const parsed = JSON.parse(userStr);
+          const user = parsed?.state?.user;
+          if (user) {
+            setCurrentUserId(user.id);
+            console.log('Current User ID:', user.id, 'Role:', user.role);
+          }
         }
 
         const response = await fetch(`http://localhost:8080/api/chat/rooms/trip/${tripId}`, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
+          credentials: 'include', // Send cookies
         });
 
         if (response.ok) {
@@ -84,11 +84,8 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
   // Fetch messages
   const fetchMessages = async (roomId: string) => {
     try {
-      const token = localStorage.getItem('token');
       const response = await fetch(`http://localhost:8080/api/chat/rooms/${roomId}/messages?limit=100`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+        credentials: 'include', // Send cookies
       });
 
       if (response.ok) {
@@ -113,13 +110,12 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
   // Mark messages as read
   const markAsRead = async (messageIds: string[]) => {
     try {
-      const token = localStorage.getItem('token');
       await fetch('http://localhost:8080/api/chat/messages/read', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
+        credentials: 'include', // Send cookies
         body: JSON.stringify({ message_ids: messageIds }),
       });
     } catch (error) {
@@ -147,13 +143,12 @@ export default function ChatWithDriver({ tripId, onClose }: ChatWithDriverProps)
     setIsSending(true);
 
     try {
-      const token = localStorage.getItem('token');
       const response = await fetch(`http://localhost:8080/api/chat/rooms/${room.id}/messages`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
+        credentials: 'include', // Send cookies
         body: JSON.stringify({
           message_type: 'text',
           content: text,

@@ -8,26 +8,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-})
-
-// Add token to requests
-api.interceptors.request.use((config) => {
-  let token = ''
-  try {
-    token = localStorage.getItem('token') || ''
-    if (!token) {
-      const stored = localStorage.getItem('auth-storage')
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        token = parsed?.state?.token || ''
-      }
-    }
-  } catch {}
-
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
+  withCredentials: true, // Enable sending cookies with requests
 })
 
 // Handle 401 errors
@@ -35,8 +16,8 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
+      // Clear user data from store
+      localStorage.removeItem('auth-storage')
       window.location.href = '/login'
     }
     return Promise.reject(error)
@@ -51,6 +32,76 @@ export const login = async (credentials: { email: string; password: string }) =>
 
 export const getProfile = async () => {
   const response = await api.get('/auth/profile')
+  return response.data
+}
+
+// ========================================
+// COMPANIES API (Super Admin)
+// ========================================
+
+export interface Company {
+  id: string
+  name: string
+  code: string
+  business_type: string
+  address: string
+  phone: string
+  email: string
+  website?: string
+  subscription_plan?: string
+  subscription_status?: string
+  subscription_starts_at?: string
+  subscription_expires_at?: string
+  logo_url?: string
+  tax_id?: string
+  status: 'active' | 'inactive' | 'suspended'
+  created_at: string
+  updated_at: string
+}
+
+export interface CompanyStats {
+  total_warehouses: number
+  total_vehicles: number
+  total_drivers: number
+  total_users: number
+  active_trips: number
+}
+
+export const getCompanies = async (params?: { status?: string }) => {
+  const response = await api.get('/companies', { params })
+  return response.data
+}
+
+export const getCompany = async (id: string) => {
+  const response = await api.get(`/companies/${id}`)
+  return response.data
+}
+
+export const createCompany = async (data: {
+  name: string
+  code: string
+  business_type: string
+  address: string
+  phone: string
+  email: string
+  website?: string
+}) => {
+  const response = await api.post('/companies', data)
+  return response.data
+}
+
+export const updateCompany = async (id: string, data: Partial<Company>) => {
+  const response = await api.put(`/companies/${id}`, data)
+  return response.data
+}
+
+export const deleteCompany = async (id: string) => {
+  const response = await api.delete(`/companies/${id}`)
+  return response.data
+}
+
+export const getCompanyStats = async (id: string): Promise<CompanyStats> => {
+  const response = await api.get(`/companies/${id}/stats`)
   return response.data
 }
 
@@ -127,7 +178,7 @@ export const createUser = async (data: {
   password: string
   full_name: string
   phone?: string
-  role: 'admin' | 'manager' | 'driver'
+  role: 'admin' | 'manager' | 'driver' | 'warehouse_manager' | 'company_admin' | 'dispatcher'
 }) => {
   const response = await api.post('/users', data)
   return response.data
@@ -824,8 +875,8 @@ export const getTripReportData = async (tripId: string) => {
 }
 
 export const downloadTripReport = async (tripId: string) => {
-  const token = localStorage.getItem('token') || ''
-  const url = `${API_URL}/reports/trip/${tripId}?token=${token}`
+  // Cookie will be sent automatically with credentials
+  const url = `${API_URL}/reports/trip/${tripId}`
   window.open(url, '_blank')
 }
 
@@ -901,3 +952,274 @@ export const useChatTemplate = async (id: string, variables?: Record<string, str
 
 // Export api for use in SOS pages
 export { api };
+
+// ============================================
+// AUDIT LOGS API
+// ============================================
+
+export interface AuditLog {
+  id: string
+  user_id?: string
+  user_email?: string
+  action: string
+  resource_type: string
+  resource_id?: string
+  details?: string
+  ip_address?: string
+  user_agent?: string
+  status: string
+  error_message?: string
+  metadata?: string
+  created_at: string
+}
+
+export interface AuditLogsResponse {
+  logs: AuditLog[]
+  total: number
+  page: number
+  limit: number
+  total_pages: number
+}
+
+export const getAuditLogs = async (params?: {
+  action?: string
+  resource_type?: string
+  user_id?: string
+  status?: string
+  start_date?: string
+  end_date?: string
+  page?: number
+  limit?: number
+}): Promise<AuditLogsResponse> => {
+  const response = await api.get('/audit-logs', { params })
+  return response.data
+}
+
+export const getAuditLog = async (id: string): Promise<AuditLog> => {
+  const response = await api.get(`/audit-logs/${id}`)
+  return response.data
+}
+
+export const getAuditStats = async (params?: {
+  start_date?: string
+  end_date?: string
+}) => {
+  const response = await api.get('/audit-logs/stats', { params })
+  return response.data
+}
+
+// ============================================
+// BILLING & SUBSCRIPTION API
+// ============================================
+
+// Subscription Plans
+export interface SubscriptionPlan {
+  id: string
+  name: string
+  code: string
+  description?: string
+  price_monthly: number
+  price_yearly: number
+  max_trips_per_month: number
+  max_drivers: number
+  max_vehicles: number
+  max_warehouses: number
+  max_users: number
+  storage_gb: number
+  features?: string
+  is_active: boolean
+  is_public: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export const getSubscriptionPlans = async (params?: {
+  public_only?: boolean
+  active_only?: boolean
+}) => {
+  const response = await api.get('/subscription-plans', { params })
+  return response.data
+}
+
+export const getSubscriptionPlan = async (id: string) => {
+  const response = await api.get(`/subscription-plans/${id}`)
+  return response.data
+}
+
+export const createSubscriptionPlan = async (data: any) => {
+  const response = await api.post('/subscription-plans', data)
+  return response.data
+}
+
+export const updateSubscriptionPlan = async (id: string, data: any) => {
+  const response = await api.put(`/subscription-plans/${id}`, data)
+  return response.data
+}
+
+export const deleteSubscriptionPlan = async (id: string) => {
+  const response = await api.delete(`/subscription-plans/${id}`)
+  return response.data
+}
+
+// Company Subscriptions
+export interface CompanySubscription {
+  id: string
+  company_id: string
+  plan_id: string
+  billing_cycle: string
+  start_date: string
+  end_date: string
+  trial_end_date?: string
+  status: string
+  price: number
+  currency: string
+  auto_renew: boolean
+  cancelled_at?: string
+  cancellation_reason?: string
+  created_at: string
+  updated_at: string
+  plan?: SubscriptionPlan
+}
+
+export const getCompanySubscriptions = async (params?: {
+  company_id?: string
+  status?: string
+}) => {
+  const response = await api.get('/subscriptions', { params })
+  return response.data
+}
+
+export const getCurrentSubscription = async (companyId: string) => {
+  const response = await api.get(`/subscriptions/company/${companyId}`)
+  return response.data
+}
+
+export const createSubscription = async (data: {
+  company_id: string
+  plan_id: string
+  billing_cycle: string
+  start_date?: string
+  is_trial?: boolean
+  trial_days?: number
+}) => {
+  const response = await api.post('/subscriptions', data)
+  return response.data
+}
+
+export const cancelSubscription = async (id: string, reason?: string) => {
+  const response = await api.post(`/subscriptions/${id}/cancel`, { reason })
+  return response.data
+}
+
+export const suspendSubscription = async (id: string) => {
+  const response = await api.post(`/subscriptions/${id}/suspend`)
+  return response.data
+}
+
+export const reactivateSubscription = async (id: string) => {
+  const response = await api.post(`/subscriptions/${id}/reactivate`)
+  return response.data
+}
+
+// Usage & Quota
+export interface CompanyUsage {
+  id?: string
+  company_id: string
+  subscription_id?: string
+  period_start: string
+  period_end: string
+  trips_count: number
+  drivers_count: number
+  vehicles_count: number
+  warehouses_count: number
+  users_count: number
+  storage_used_gb: number
+  api_calls: number
+  created_at?: string
+  updated_at?: string
+}
+
+export const getCompanyUsage = async (companyId: string, params?: {
+  period_start?: string
+  period_end?: string
+}) => {
+  const response = await api.get(`/usage/company/${companyId}`, { params })
+  return response.data
+}
+
+export const getUsageWithQuota = async (companyId: string) => {
+  const response = await api.get(`/usage/company/${companyId}/quota`)
+  return response.data
+}
+
+export const checkQuota = async (companyId: string, resourceType: string) => {
+  const response = await api.get(`/usage/company/${companyId}/check`, {
+    params: { resource_type: resourceType }
+  })
+  return response.data
+}
+
+// Invoices
+export interface Invoice {
+  id: string
+  invoice_number: string
+  company_id: string
+  subscription_id?: string
+  subtotal: number
+  tax_rate: number
+  tax_amount: number
+  discount_amount: number
+  total: number
+  currency: string
+  issue_date: string
+  due_date: string
+  paid_date?: string
+  status: string
+  payment_method?: string
+  payment_reference?: string
+  description?: string
+  notes?: string
+  pdf_url?: string
+  created_at: string
+  updated_at: string
+  items?: InvoiceItem[]
+}
+
+export interface InvoiceItem {
+  id: string
+  invoice_id: string
+  description: string
+  quantity: number
+  unit_price: number
+  amount: number
+  item_type?: string
+  metadata?: string
+  created_at: string
+}
+
+export const getInvoices = async (params?: {
+  company_id?: string
+  status?: string
+}) => {
+  const response = await api.get('/invoices', { params })
+  return response.data
+}
+
+export const getInvoice = async (id: string) => {
+  const response = await api.get(`/invoices/${id}`)
+  return response.data
+}
+
+export const createInvoice = async (data: any) => {
+  const response = await api.post('/invoices', data)
+  return response.data
+}
+
+export const markInvoicePaid = async (id: string, data: {
+  payment_method: string
+  payment_reference: string
+}) => {
+  const response = await api.post(`/invoices/${id}/mark-paid`, data)
+  return response.data
+}

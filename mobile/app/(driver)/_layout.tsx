@@ -206,6 +206,21 @@ export default function DriverTabs() {
 					href: null,
 				}}
 			/>
+
+			<Tabs.Screen
+				name="fuel/invoice"
+				options={{
+					href: null,
+				}}
+			/>
+
+			
+			<Tabs.Screen
+				name="chat/index"
+				options={{
+					href: null,
+				}}
+			/>
 			
 
 			<Tabs.Screen

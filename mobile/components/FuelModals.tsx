@@ -8,9 +8,11 @@ import {
 	TouchableOpacity,
 	View,
 	Image,
+	ActivityIndicator,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ThemedText } from './themed-text';
+import InvoiceScannerModal from './InvoiceScannerModal';
 
 type FuelStartModalProps = {
 	visible: boolean;
@@ -180,6 +182,8 @@ export function RefuelModal({ visible, onClose, onSubmit }: RefuelModalProps) {
 	const [notes, setNotes] = useState('');
 	const [receiptUri, setReceiptUri] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
+	const [showInvoiceScanner, setShowInvoiceScanner] = useState(false);
+	const [scanningInvoice, setScanningInvoice] = useState(false);
 
 	const pickReceipt = async () => {
 		const result = await ImagePicker.launchCameraAsync({
@@ -191,6 +195,32 @@ export function RefuelModal({ visible, onClose, onSubmit }: RefuelModalProps) {
 		if (!result.canceled && result.assets[0]) {
 			setReceiptUri(result.assets[0].uri);
 		}
+	};
+
+	const handleInvoiceScan = (data: {
+		total_amount?: number;
+		fuel_quantity?: number;
+		unit_price?: number;
+		invoice_number?: string;
+	}) => {
+		console.log('📝 [FuelModals] Received invoice data:', JSON.stringify(data, null, 2));
+		
+		// Auto-fill form with scanned data (map from snake_case to camelCase)
+		if (data.total_amount) {
+			console.log('💰 Setting fuel cost:', data.total_amount);
+			setFuelCost(data.total_amount.toString());
+		}
+		if (data.fuel_quantity) {
+			console.log('⛽ Setting fuel amount:', data.fuel_quantity);
+			setFuelAmount(data.fuel_quantity.toString());
+		}
+		if (data.unit_price) {
+			console.log('💵 Setting price per liter:', data.unit_price);
+			setPricePerLiter(data.unit_price.toString());
+		}
+		
+		setShowInvoiceScanner(false);
+		Alert.alert('Thành công', 'Đã quét hóa đơn và điền thông tin tự động');
 	};
 
 	const handleSubmit = async () => {
@@ -313,16 +343,35 @@ export function RefuelModal({ visible, onClose, onSubmit }: RefuelModalProps) {
 
 						<View style={styles.field}>
 							<ThemedText style={styles.fieldLabel}>Ảnh hóa đơn</ThemedText>
-							<TouchableOpacity style={styles.photoBtn} onPress={pickReceipt}>
-								<ThemedText style={styles.photoBtnText}>
-									{receiptUri ? '📷 Chụp lại' : '📷 Chụp ảnh hóa đơn'}
-								</ThemedText>
-							</TouchableOpacity>
+							<View style={styles.photoButtonRow}>
+								<TouchableOpacity 
+									style={[styles.photoBtn, { flex: 1 }]} 
+									onPress={pickReceipt}
+								>
+									<ThemedText style={styles.photoBtnText}>
+										{receiptUri ? '📷 Chụp lại' : '📷 Chụp ảnh'}
+									</ThemedText>
+								</TouchableOpacity>
+								<TouchableOpacity 
+									style={[styles.photoBtn, styles.scanBtn, { flex: 1 }]} 
+									onPress={() => setShowInvoiceScanner(true)}
+								>
+									<ThemedText style={styles.scanBtnText}>
+										🔍 Quét & Điền tự động
+									</ThemedText>
+								</TouchableOpacity>
+							</View>
 							{receiptUri && (
 								<Image source={{ uri: receiptUri }} style={styles.photoPreview} />
 							)}
 						</View>
 					</ScrollView>
+
+					<InvoiceScannerModal
+						visible={showInvoiceScanner}
+						onClose={() => setShowInvoiceScanner(false)}
+						onSuccess={handleInvoiceScan}
+					/>
 
 					<View style={styles.modalFooter}>
 						<TouchableOpacity
@@ -598,5 +647,18 @@ const styles = StyleSheet.create({
 		color: '#1A1A1A',
 		fontSize: 15,
 		fontWeight: '700',
+	},
+	photoButtonRow: {
+		flexDirection: 'row',
+		gap: 12,
+	},
+	scanBtn: {
+		backgroundColor: '#8B5CF6',
+		borderColor: '#8B5CF6',
+	},
+	scanBtnText: {
+		color: '#FFFFFF',
+		fontSize: 14,
+		fontWeight: '600',
 	},
 });

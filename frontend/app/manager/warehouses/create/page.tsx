@@ -22,6 +22,7 @@ export default function CreateWarehousePage() {
     longitude: 106.6297,
     contact_person: '',
     contact_phone: '',
+    region: 'south', // Default region
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -54,7 +55,7 @@ export default function CreateWarehousePage() {
     }
   }
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setFormData(prev => ({
       ...prev,
       [e.target.name]: e.target.value
@@ -122,6 +123,26 @@ export default function CreateWarehousePage() {
                 className="w-full px-4 py-3 bg-white dark:bg-black border border-gray-300 dark:border-white/20 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-white"
               />
             </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-black dark:text-white mb-2">
+                Khu vực <span className="text-red-500">*</span>
+              </label>
+              <select
+                name="region"
+                value={formData.region}
+                onChange={handleChange}
+                required
+                className="w-full px-4 py-3 bg-white dark:bg-black border border-gray-300 dark:border-white/20 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-white"
+              >
+                <option value="north">Miền Bắc (Hà Nội, Hải Phòng...)</option>
+                <option value="central">Miền Trung (Đà Nẵng, Huế...)</option>
+                <option value="south">Miền Nam (TP.HCM, Cần Thơ...)</option>
+              </select>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Khu vực giúp phân loại và quản lý kho theo vùng địa lý
+              </p>
+            </div>
           </div>
 
           {/* Address */}
@@ -150,6 +171,15 @@ export default function CreateWarehousePage() {
                 latitude: lat,
                 longitude: lng
               }))
+            }}
+            onAddressChange={(address) => {
+              // Auto-fill address if empty
+              if (!formData.address.trim()) {
+                setFormData(prev => ({
+                  ...prev,
+                  address: address
+                }))
+              }
             }}
           />
 

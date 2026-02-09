@@ -200,6 +200,15 @@ export default function EditWarehousePage() {
                 latitude={formData.latitude}
                 longitude={formData.longitude}
                 onLocationChange={handleLocationSelect}
+                onAddressChange={(address) => {
+                  // Optionally update address if user wants
+                  if (window.confirm('Cập nhật địa chỉ từ bản đồ?')) {
+                    setFormData(prev => ({
+                      ...prev,
+                      address: address
+                    }))
+                  }
+                }}
               />
             </div>
             {formData.latitude && formData.longitude && (

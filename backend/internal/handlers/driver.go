@@ -20,13 +20,21 @@ type DriverHandler struct {
 
 // GetDrivers retrieves all drivers with optional filters
 func (h *DriverHandler) GetDrivers(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	status := c.Query("status")
 	licenseType := c.Query("license_type")
 
 	query := `
 		SELECT d.id, d.user_id, d.full_name, d.phone, d.license_number, d.license_type, 
 		       d.status, d.date_of_birth, d.address, d.emergency_contact, 
-		       d.hire_date, d.created_at, d.updated_at,
+		       d.hire_date, d.created_at, d.updated_at, d.company_id,
 		       vd.vehicle_id, vd.role, v.license_plate, v.vehicle_type,
 		       u.email, u.avatar_url
 		FROM drivers d
@@ -38,6 +46,13 @@ func (h *DriverHandler) GetDrivers(c *gin.Context) {
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND d.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if status != "" {
 		query += fmt.Sprintf(" AND d.status = $%d", argPos)
@@ -63,10 +78,11 @@ func (h *DriverHandler) GetDrivers(c *gin.Context) {
 	drivers := []models.DriverWithVehicle{}
 	for rows.Next() {
 		var driver models.DriverWithVehicle
+		var companyID *uuid.UUID
 		err := rows.Scan(
 			&driver.ID, &driver.UserID, &driver.FullName, &driver.Phone, &driver.LicenseNumber,
 			&driver.LicenseType, &driver.Status, &driver.DateOfBirth, &driver.Address,
-			&driver.EmergencyContact, &driver.HireDate, &driver.CreatedAt, &driver.UpdatedAt,
+			&driver.EmergencyContact, &driver.HireDate, &driver.CreatedAt, &driver.UpdatedAt, &companyID,
 			&driver.VehicleID, &driver.VehicleRole, &driver.LicensePlate, &driver.VehicleType,
 			&driver.UserEmail, &driver.AvatarURL,
 		)
@@ -127,6 +143,19 @@ func (h *DriverHandler) GetDriver(c *gin.Context) {
 
 // CreateDriver creates a new driver
 func (h *DriverHandler) CreateDriver(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Company ID required"})
+		return
+	}
+
 	var req models.CreateDriverRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -184,14 +213,14 @@ func (h *DriverHandler) CreateDriver(c *gin.Context) {
 	}
 
 	query := `
-		INSERT INTO drivers (user_id, full_name, phone, license_number, license_type, date_of_birth, address, emergency_contact, hire_date)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO drivers (user_id, full_name, phone, license_number, license_type, date_of_birth, address, emergency_contact, hire_date, company_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING id, user_id, full_name, phone, license_number, license_type, status, date_of_birth, address, emergency_contact, hire_date, created_at
 	`
 
 	var driver models.Driver
 	err := h.DB.QueryRow(query, userID, req.FullName, req.Phone, req.LicenseNumber, req.LicenseType,
-		dob, req.Address, req.EmergencyContact, hireDate).Scan(
+		dob, req.Address, req.EmergencyContact, hireDate, *userCompanyID).Scan(
 		&driver.ID, &driver.UserID, &driver.FullName, &driver.Phone, &driver.LicenseNumber,
 		&driver.LicenseType, &driver.Status, &driver.DateOfBirth, &driver.Address,
 		&driver.EmergencyContact, &driver.HireDate, &driver.CreatedAt,
@@ -211,6 +240,14 @@ func (h *DriverHandler) CreateDriver(c *gin.Context) {
 
 // UpdateDriver updates driver information
 func (h *DriverHandler) UpdateDriver(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	driverID := c.Param("id")
 	driverUUID, err := uuid.Parse(driverID)
 	if err != nil {
@@ -317,6 +354,13 @@ func (h *DriverHandler) UpdateDriver(c *gin.Context) {
 	args = append(args, driverUUID)
 
 	query := "UPDATE drivers SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
+	argPos++
+
+	// Add company isolation filter
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+	}
 
 	result, err := h.DB.Exec(query, args...)
 	if err != nil {
@@ -335,6 +379,14 @@ func (h *DriverHandler) UpdateDriver(c *gin.Context) {
 
 // DeleteDriver soft deletes a driver
 func (h *DriverHandler) DeleteDriver(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	driverID := c.Param("id")
 	driverUUID, err := uuid.Parse(driverID)
 	if err != nil {
@@ -375,9 +427,16 @@ func (h *DriverHandler) DeleteDriver(c *gin.Context) {
 		}
 	}
 
-	// Soft delete driver
+	// Soft delete driver with company isolation
 	query := "UPDATE drivers SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = $1"
-	result, err := h.DB.Exec(query, driverUUID)
+	args := []interface{}{driverUUID}
+	
+	if userCompanyID != nil {
+		query += " AND company_id = $2"
+		args = append(args, *userCompanyID)
+	}
+	
+	result, err := h.DB.Exec(query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete driver"})
 		return

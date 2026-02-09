@@ -1,0 +1,377 @@
+package handlers
+
+import (
+	"database/sql"
+	"net/http"
+
+	"slog-backend/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+type SubscriptionExtendedHandler struct {
+	DB                  *sql.DB
+	SubscriptionService *services.SubscriptionService
+	InvoiceService      *services.InvoiceService
+	PaymentService      *services.PaymentService
+}
+
+func NewSubscriptionExtendedHandler(db *sql.DB) *SubscriptionExtendedHandler {
+	return &SubscriptionExtendedHandler{
+		DB:                  db,
+		SubscriptionService: services.NewSubscriptionService(db),
+		InvoiceService:      services.NewInvoiceService(db),
+		PaymentService:      services.NewPaymentService(db),
+	}
+}
+
+// UpgradeSubscription upgrades a subscription to a new plan (updates existing, not create new)
+func (h *SubscriptionExtendedHandler) UpgradeSubscription(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	var req struct {
+		NewPlanID string `json:"new_plan_id" binding:"required"`
+		Reason    string `json:"reason"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	newPlanUUID, err := uuid.Parse(req.NewPlanID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid plan ID"})
+		return
+	}
+
+	// Get user ID from context
+	userID, _ := uuid.Parse(c.GetString("userID"))
+
+	// Update subscription using service
+	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userID, req.Reason)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Subscription upgraded successfully",
+		"subscription_id": subID,
+	})
+}
+
+// DowngradeSubscription downgrades a subscription to a new plan
+func (h *SubscriptionExtendedHandler) DowngradeSubscription(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	var req struct {
+		NewPlanID string `json:"new_plan_id" binding:"required"`
+		Reason    string `json:"reason"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	newPlanUUID, err := uuid.Parse(req.NewPlanID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid plan ID"})
+		return
+	}
+
+	userID, _ := uuid.Parse(c.GetString("userID"))
+
+	// Use same UpdateSubscription method (it handles both upgrade and downgrade)
+	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userID, req.Reason)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Subscription downgraded successfully",
+		"subscription_id": subID,
+	})
+}
+
+// ChangeSubscriptionStatus changes subscription status with validation
+func (h *SubscriptionExtendedHandler) ChangeSubscriptionStatus(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	var req struct {
+		NewStatus string `json:"new_status" binding:"required"`
+		Reason    string `json:"reason"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	userID, _ := uuid.Parse(c.GetString("userID"))
+
+	// Change status using service (with state machine validation)
+	err = h.SubscriptionService.ChangeStatus(subUUID, req.NewStatus, req.Reason, userID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Subscription status changed successfully",
+		"new_status": req.NewStatus,
+	})
+}
+
+// GetSubscriptionHistory returns status change history
+func (h *SubscriptionExtendedHandler) GetSubscriptionHistory(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	history, err := h.SubscriptionService.GetSubscriptionHistory(subUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get history"})
+		return
+	}
+
+	c.JSON(http.StatusOK, history)
+}
+
+// GetSubscriptionChanges returns plan change history
+func (h *SubscriptionExtendedHandler) GetSubscriptionChanges(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	changes, err := h.SubscriptionService.GetSubscriptionChanges(subUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get changes"})
+		return
+	}
+
+	c.JSON(http.StatusOK, changes)
+}
+
+// InitiatePayment creates a payment URL for an invoice
+func (h *SubscriptionExtendedHandler) InitiatePayment(c *gin.Context) {
+	invoiceID := c.Param("id")
+	invoiceUUID, err := uuid.Parse(invoiceID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid invoice ID"})
+		return
+	}
+
+	var req struct {
+		ProviderCode string `json:"provider_code" binding:"required"`
+		ReturnURL    string `json:"return_url" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Create payment URL
+	paymentURL, err := h.PaymentService.CreatePaymentURL(invoiceUUID, req.ProviderCode, req.ReturnURL)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"payment_url": paymentURL,
+		"provider": req.ProviderCode,
+	})
+}
+
+// VNPayCallback handles VNPay payment callback
+func (h *SubscriptionExtendedHandler) VNPayCallback(c *gin.Context) {
+	// Get all query parameters
+	params := make(map[string]string)
+	for key, values := range c.Request.URL.Query() {
+		if len(values) > 0 {
+			params[key] = values[0]
+		}
+	}
+
+	// Handle callback
+	err := h.PaymentService.HandleCallback("vnpay", params)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Payment processed successfully"})
+}
+
+// GetPaymentProviders returns list of active payment providers
+func (h *SubscriptionExtendedHandler) GetPaymentProviders(c *gin.Context) {
+	rows, err := h.DB.Query(`
+		SELECT id, name, code, provider_type, supported_currencies, supported_methods
+		FROM payment_providers
+		WHERE is_active = true
+		ORDER BY name
+	`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch providers"})
+		return
+	}
+	defer rows.Close()
+
+	type Provider struct {
+		ID                  string   `json:"id"`
+		Name                string   `json:"name"`
+		Code                string   `json:"code"`
+		ProviderType        string   `json:"provider_type"`
+		SupportedCurrencies []string `json:"supported_currencies"`
+		SupportedMethods    []string `json:"supported_methods"`
+	}
+
+	var providers []Provider
+	for rows.Next() {
+		var p Provider
+		err := rows.Scan(&p.ID, &p.Name, &p.Code, &p.ProviderType, 
+			&p.SupportedCurrencies, &p.SupportedMethods)
+		if err != nil {
+			continue
+		}
+		providers = append(providers, p)
+	}
+
+	c.JSON(http.StatusOK, providers)
+}
+
+// GetPaymentMethods returns saved payment methods for a company
+func (h *SubscriptionExtendedHandler) GetPaymentMethods(c *gin.Context) {
+	// Get company ID from context for company isolation (UUID fix)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID required"})
+		return
+	}
+
+	methods, err := h.PaymentService.GetPaymentMethods(*userCompanyID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch payment methods"})
+		return
+	}
+
+	c.JSON(http.StatusOK, methods)
+}
+
+// AddPaymentMethod adds a new payment method
+func (h *SubscriptionExtendedHandler) AddPaymentMethod(c *gin.Context) {
+	// Get company ID from context for company isolation (UUID fix)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID required"})
+		return
+	}
+
+	var req struct {
+		ProviderID    string `json:"provider_id" binding:"required"`
+		MethodType    string `json:"method_type" binding:"required"`
+		ProviderToken string `json:"provider_token" binding:"required"`
+		IsDefault     bool   `json:"is_default"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	providerUUID, err := uuid.Parse(req.ProviderID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid provider ID"})
+		return
+	}
+
+	method, err := h.PaymentService.AddPaymentMethod(*userCompanyID, providerUUID, 
+		req.MethodType, req.ProviderToken, req.IsDefault)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, method)
+}
+
+// DeletePaymentMethod removes a payment method
+func (h *SubscriptionExtendedHandler) DeletePaymentMethod(c *gin.Context) {
+	methodID := c.Param("id")
+	methodUUID, err := uuid.Parse(methodID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid method ID"})
+		return
+	}
+
+	// Get company ID from context for company isolation (UUID fix)
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID required"})
+		return
+	}
+
+	// Soft delete (set is_active = false)
+	result, err := h.DB.Exec(`
+		UPDATE payment_methods
+		SET is_active = false, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND company_id = $2
+	`, methodUUID, *userCompanyID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete payment method"})
+		return
+	}
+
+	rowsAffected, _ := result.RowsAffected()
+	if rowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Payment method not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Payment method deleted successfully"})
+}

@@ -1,13 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
 	"slog-backend/internal/models"
 
+	"github.com/Masterminds/squirrel"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -16,140 +19,239 @@ type TripHandler struct {
 	DB *sql.DB
 }
 
-// GetTrips retrieves trips with optional filters
+// TripResponse represents the API response for a trip with nested objects
+type TripResponse struct {
+	ID                     uuid.UUID  `json:"id"`
+	TripCode               string     `json:"trip_code"`
+	VehicleID              uuid.UUID  `json:"vehicle_id"`
+	DriverID               uuid.UUID  `json:"driver_id"`
+	ManagerID              uuid.UUID  `json:"manager_id"`
+	OriginWarehouseID      uuid.UUID  `json:"origin_warehouse_id"`
+	DestinationWarehouseID uuid.UUID  `json:"destination_warehouse_id"`
+	Status                 string     `json:"status"`
+	ScheduledStartTime     time.Time  `json:"scheduled_start_time"`
+	ActualStartTime        *time.Time `json:"actual_start_time,omitempty"`
+	ScheduledEndTime       time.Time  `json:"scheduled_end_time"`
+	ActualEndTime          *time.Time `json:"actual_end_time,omitempty"`
+	EstimatedDistance      *float64   `json:"estimated_distance,omitempty"`
+	ActualDistance         *float64   `json:"actual_distance,omitempty"`
+	EstimatedDuration      *int       `json:"estimated_duration,omitempty"`
+	ActualDuration         *int       `json:"actual_duration,omitempty"`
+	Notes                  *string    `json:"notes,omitempty"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+	Vehicle                *struct {
+		LicensePlate string `json:"license_plate"`
+		VehicleType  string `json:"vehicle_type"`
+	} `json:"vehicle,omitempty"`
+	Driver *struct {
+		FullName string `json:"full_name"`
+	} `json:"driver,omitempty"`
+	OriginWarehouse *struct {
+		Name string `json:"name"`
+	} `json:"origin_warehouse,omitempty"`
+	DestinationWarehouse *struct {
+		Name string `json:"name"`
+	} `json:"destination_warehouse,omitempty"`
+}
+
+// GetTrips retrieves trips with role-based access and filters
 func (h *TripHandler) GetTrips(c *gin.Context) {
 	userRole, _ := c.Get("user_role")
-	userID, _ := c.Get("user_id")
+	userID, ok := c.Get("user_id")
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
 	userIDUUID := userID.(uuid.UUID)
 
+	// Query params
 	status := c.Query("status")
-	driverID := c.Query("driver_id")
+	driverIDStr := c.Query("driver_id")
 
-	query := `
-		SELECT 
-			t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
-			t.origin_warehouse_id, t.destination_warehouse_id, t.status,
-			t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
-			t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
-			t.notes, t.created_at, t.updated_at,
-			v.license_plate, v.vehicle_type,
-			d.full_name as driver_name,
-			ow.name as origin_name,
-			dw.name as dest_name
-		FROM trips t
-		LEFT JOIN vehicles v ON t.vehicle_id = v.id
-		LEFT JOIN users d ON t.driver_id = d.id
-		LEFT JOIN warehouses ow ON t.origin_warehouse_id = ow.id
-		LEFT JOIN warehouses dw ON t.destination_warehouse_id = dw.id
-		WHERE 1=1
-	`
+	// Build query with squirrel
+	qb := squirrel.Select(`
+		t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
+		t.origin_warehouse_id, t.destination_warehouse_id, t.status,
+		t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
+		t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
+		t.notes, t.created_at, t.updated_at,
+		v.license_plate, v.vehicle_type,
+		d.full_name as driver_name,
+		ow.name as origin_name,
+		dw.name as dest_name
+	`).
+		From("trips t").
+		LeftJoin("vehicles v ON t.vehicle_id = v.id").
+		LeftJoin("users d ON t.driver_id = d.id").
+		LeftJoin("warehouses ow ON t.origin_warehouse_id = ow.id").
+		LeftJoin("warehouses dw ON t.destination_warehouse_id = dw.id").
+		OrderBy("t.created_at DESC").
+		Limit(100)
 
-	args := []interface{}{}
-	argPos := 1
-
-	// Filter by role
-	if userRole == "driver" {
-		query += fmt.Sprintf(" AND t.driver_id = $%d", argPos)
-		args = append(args, userIDUUID)
-		argPos++
-	} else if userRole == "manager" {
-		query += fmt.Sprintf(" AND t.manager_id = $%d", argPos)
-		args = append(args, userIDUUID)
-		argPos++
+	// Role-based filter
+	switch userRole {
+	case "driver":
+		qb = qb.Where(squirrel.Eq{"t.driver_id": userIDUUID})
+	case "manager":
+		qb = qb.Where(squirrel.Eq{"t.manager_id": userIDUUID})
 	}
 
+	// Optional filters
 	if status != "" {
-		query += fmt.Sprintf(" AND t.status = $%d", argPos)
-		args = append(args, status)
-		argPos++
+		qb = qb.Where(squirrel.Eq{"t.status": status})
 	}
 
-	if driverID != "" {
-		driverUUID, err := uuid.Parse(driverID)
-		if err == nil {
-			query += fmt.Sprintf(" AND t.driver_id = $%d", argPos)
-			args = append(args, driverUUID)
-			argPos++
+	if driverIDStr != "" {
+		if driverUUID, err := uuid.Parse(driverIDStr); err == nil {
+			qb = qb.Where(squirrel.Eq{"t.driver_id": driverUUID})
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid driver_id format"})
+			return
 		}
 	}
 
-	query += " ORDER BY t.created_at DESC LIMIT 100"
-
-	rows, err := h.DB.Query(query, args...)
+	// Build final SQL + args
+	query, args, err := qb.PlaceholderFormat(squirrel.Dollar).ToSql()
 	if err != nil {
+		log.Printf("Build query error: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to build query"})
+		return
+	}
+
+	// Add context timeout
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	rows, err := h.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		log.Printf("Query error: %v, SQL: %s", err, query)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
 	defer rows.Close()
 
-	trips := []map[string]interface{}{}
+	var trips []TripResponse
+
 	for rows.Next() {
-		var trip models.Trip
-		var vehiclePlate, vehicleType, driverName, originName, destName sql.NullString
+		var t TripResponse
+		
+		// Use temporary variables for nullable fields
+		var (
+			vehiclePlate       *string
+			vehicleType        *string
+			driverName         *string
+			originName         *string
+			destName           *string
+			actualStartTime    *time.Time
+			actualEndTime      *time.Time
+			estimatedDistance  *float64
+			actualDistance     *float64
+			estimatedDuration  *int64
+			actualDuration     *int64
+			notes              *string
+		)
 
 		err := rows.Scan(
-			&trip.ID, &trip.TripCode, &trip.VehicleID, &trip.DriverID, &trip.ManagerID,
-			&trip.OriginWarehouseID, &trip.DestinationWarehouseID, &trip.Status,
-			&trip.ScheduledStartTime, &trip.ActualStartTime, &trip.ScheduledEndTime, &trip.ActualEndTime,
-			&trip.EstimatedDistance, &trip.ActualDistance, &trip.EstimatedDuration, &trip.ActualDuration,
-			&trip.Notes, &trip.CreatedAt, &trip.UpdatedAt,
+			&t.ID, &t.TripCode, &t.VehicleID, &t.DriverID, &t.ManagerID,
+			&t.OriginWarehouseID, &t.DestinationWarehouseID, &t.Status,
+			&t.ScheduledStartTime, &actualStartTime, &t.ScheduledEndTime, &actualEndTime,
+			&estimatedDistance, &actualDistance, &estimatedDuration, &actualDuration,
+			&notes, &t.CreatedAt, &t.UpdatedAt,
 			&vehiclePlate, &vehicleType, &driverName, &originName, &destName,
 		)
 		if err != nil {
+			log.Printf("Scan trip error: %v", err)
 			continue
 		}
 
-		tripData := map[string]interface{}{
-			"id":                       trip.ID,
-			"trip_code":                trip.TripCode,
-			"vehicle_id":               trip.VehicleID,
-			"driver_id":                trip.DriverID,
-			"manager_id":               trip.ManagerID,
-			"origin_warehouse_id":      trip.OriginWarehouseID,
-			"destination_warehouse_id": trip.DestinationWarehouseID,
-			"status":                   trip.Status,
-			"scheduled_start_time":     trip.ScheduledStartTime,
-			"actual_start_time":        trip.ActualStartTime,
-			"scheduled_end_time":       trip.ScheduledEndTime,
-			"actual_end_time":          trip.ActualEndTime,
-			"estimated_distance":       trip.EstimatedDistance,
-			"actual_distance":          trip.ActualDistance,
-			"estimated_duration":       trip.EstimatedDuration,
-			"actual_duration":          trip.ActualDuration,
-			"notes":                    trip.Notes,
-			"created_at":               trip.CreatedAt,
-			"updated_at":               trip.UpdatedAt,
+		// Convert nullables
+		t.ActualStartTime = actualStartTime
+		t.ActualEndTime = actualEndTime
+		t.EstimatedDistance = estimatedDistance
+		t.ActualDistance = actualDistance
+		if estimatedDuration != nil {
+			dur := int(*estimatedDuration)
+			t.EstimatedDuration = &dur
+		}
+		if actualDuration != nil {
+			dur := int(*actualDuration)
+			t.ActualDuration = &dur
+		}
+		t.Notes = notes
+
+		// Nested objects
+		if vehiclePlate != nil && vehicleType != nil {
+			t.Vehicle = &struct {
+				LicensePlate string `json:"license_plate"`
+				VehicleType  string `json:"vehicle_type"`
+			}{LicensePlate: *vehiclePlate, VehicleType: *vehicleType}
+		}
+		if driverName != nil {
+			t.Driver = &struct {
+				FullName string `json:"full_name"`
+			}{FullName: *driverName}
+		}
+		if originName != nil {
+			t.OriginWarehouse = &struct{ Name string `json:"name"` }{Name: *originName}
+		}
+		if destName != nil {
+			t.DestinationWarehouse = &struct{ Name string `json:"name"` }{Name: *destName}
 		}
 
-		if vehiclePlate.Valid {
-			tripData["vehicle"] = map[string]interface{}{
-				"license_plate": vehiclePlate.String,
-				"vehicle_type":  vehicleType.String,
-			}
-		}
+		trips = append(trips, t)
+	}
 
-		if driverName.Valid {
-			tripData["driver"] = map[string]interface{}{
-				"full_name": driverName.String,
-			}
-		}
-
-		if originName.Valid {
-			tripData["origin_warehouse"] = map[string]interface{}{
-				"name": originName.String,
-			}
-		}
-
-		if destName.Valid {
-			tripData["destination_warehouse"] = map[string]interface{}{
-				"name": destName.String,
-			}
-		}
-
-		trips = append(trips, tripData)
+	if err := rows.Err(); err != nil {
+		log.Printf("Rows iteration error: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error reading rows"})
+		return
 	}
 
 	c.JSON(http.StatusOK, trips)
+}
+
+// TripDetailResponse represents detailed trip response with full warehouse info
+type TripDetailResponse struct {
+	ID                     uuid.UUID  `json:"id"`
+	TripCode               string     `json:"trip_code"`
+	VehicleID              uuid.UUID  `json:"vehicle_id"`
+	DriverID               uuid.UUID  `json:"driver_id"`
+	ManagerID              uuid.UUID  `json:"manager_id"`
+	OriginWarehouseID      uuid.UUID  `json:"origin_warehouse_id"`
+	DestinationWarehouseID uuid.UUID  `json:"destination_warehouse_id"`
+	Status                 string     `json:"status"`
+	ScheduledStartTime     time.Time  `json:"scheduled_start_time"`
+	ActualStartTime        *time.Time `json:"actual_start_time,omitempty"`
+	ScheduledEndTime       time.Time  `json:"scheduled_end_time"`
+	ActualEndTime          *time.Time `json:"actual_end_time,omitempty"`
+	EstimatedDistance      *float64   `json:"estimated_distance,omitempty"`
+	ActualDistance         *float64   `json:"actual_distance,omitempty"`
+	EstimatedDuration      *int       `json:"estimated_duration,omitempty"`
+	ActualDuration         *int       `json:"actual_duration,omitempty"`
+	Notes                  *string    `json:"notes,omitempty"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+	Vehicle                *struct {
+		LicensePlate string `json:"license_plate"`
+		VehicleType  string `json:"vehicle_type"`
+	} `json:"vehicle,omitempty"`
+	Driver *struct {
+		FullName string `json:"full_name"`
+		Phone    string `json:"phone"`
+	} `json:"driver,omitempty"`
+	OriginWarehouse *struct {
+		Name      string  `json:"name"`
+		Address   string  `json:"address"`
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+	} `json:"origin_warehouse,omitempty"`
+	DestinationWarehouse *struct {
+		Name      string  `json:"name"`
+		Address   string  `json:"address"`
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+	} `json:"destination_warehouse,omitempty"`
 }
 
 // GetTrip retrieves a single trip by ID with related data
@@ -161,36 +263,67 @@ func (h *TripHandler) GetTrip(c *gin.Context) {
 		return
 	}
 
-	query := `
-		SELECT 
-			t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
-			t.origin_warehouse_id, t.destination_warehouse_id, t.status,
-			t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
-			t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
-			t.notes, t.created_at, t.updated_at,
-			v.license_plate, v.vehicle_type,
-			d.full_name as driver_name, d.phone as driver_phone,
-			ow.name as origin_name, ow.address as origin_address, ow.latitude as origin_lat, ow.longitude as origin_lng,
-			dw.name as dest_name, dw.address as dest_address, dw.latitude as dest_lat, dw.longitude as dest_lng
-		FROM trips t
-		LEFT JOIN vehicles v ON t.vehicle_id = v.id
-		LEFT JOIN users d ON t.driver_id = d.id
-		LEFT JOIN warehouses ow ON t.origin_warehouse_id = ow.id
-		LEFT JOIN warehouses dw ON t.destination_warehouse_id = dw.id
-		WHERE t.id = $1
-	`
+	// Build query with squirrel
+	qb := squirrel.Select(`
+		t.id, t.trip_code, t.vehicle_id, t.driver_id, t.manager_id,
+		t.origin_warehouse_id, t.destination_warehouse_id, t.status,
+		t.scheduled_start_time, t.actual_start_time, t.scheduled_end_time, t.actual_end_time,
+		t.estimated_distance, t.actual_distance, t.estimated_duration, t.actual_duration,
+		t.notes, t.created_at, t.updated_at,
+		v.license_plate, v.vehicle_type,
+		d.full_name as driver_name, d.phone as driver_phone,
+		ow.name as origin_name, ow.address as origin_address, ow.latitude as origin_lat, ow.longitude as origin_lng,
+		dw.name as dest_name, dw.address as dest_address, dw.latitude as dest_lat, dw.longitude as dest_lng
+	`).
+		From("trips t").
+		LeftJoin("vehicles v ON t.vehicle_id = v.id").
+		LeftJoin("users d ON t.driver_id = d.id").
+		LeftJoin("warehouses ow ON t.origin_warehouse_id = ow.id").
+		LeftJoin("warehouses dw ON t.destination_warehouse_id = dw.id").
+		Where(squirrel.Eq{"t.id": tripUUID})
 
-	var trip models.Trip
-	var vehiclePlate, vehicleType, driverName, driverPhone sql.NullString
-	var originName, originAddr, destName, destAddr sql.NullString
-	var originLat, originLng, destLat, destLng sql.NullFloat64
+	query, args, err := qb.PlaceholderFormat(squirrel.Dollar).ToSql()
+	if err != nil {
+		log.Printf("Build query error: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to build query"})
+		return
+	}
 
-	err = h.DB.QueryRow(query, tripUUID).Scan(
-		&trip.ID, &trip.TripCode, &trip.VehicleID, &trip.DriverID, &trip.ManagerID,
-		&trip.OriginWarehouseID, &trip.DestinationWarehouseID, &trip.Status,
-		&trip.ScheduledStartTime, &trip.ActualStartTime, &trip.ScheduledEndTime, &trip.ActualEndTime,
-		&trip.EstimatedDistance, &trip.ActualDistance, &trip.EstimatedDuration, &trip.ActualDuration,
-		&trip.Notes, &trip.CreatedAt, &trip.UpdatedAt,
+	// Add context timeout
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	var t TripDetailResponse
+	
+	// Declare nullable fields using pointers
+	var (
+		vehiclePlate       *string
+		vehicleType        *string
+		driverName         *string
+		driverPhone        *string
+		originName         *string
+		originAddr         *string
+		originLat          *float64
+		originLng          *float64
+		destName           *string
+		destAddr           *string
+		destLat            *float64
+		destLng            *float64
+		actualStartTime    *time.Time
+		actualEndTime      *time.Time
+		estimatedDistance  *float64
+		actualDistance     *float64
+		estimatedDuration  *int64
+		actualDuration     *int64
+		notes              *string
+	)
+
+	err = h.DB.QueryRowContext(ctx, query, args...).Scan(
+		&t.ID, &t.TripCode, &t.VehicleID, &t.DriverID, &t.ManagerID,
+		&t.OriginWarehouseID, &t.DestinationWarehouseID, &t.Status,
+		&t.ScheduledStartTime, &actualStartTime, &t.ScheduledEndTime, &actualEndTime,
+		&estimatedDistance, &actualDistance, &estimatedDuration, &actualDuration,
+		&notes, &t.CreatedAt, &t.UpdatedAt,
 		&vehiclePlate, &vehicleType,
 		&driverName, &driverPhone,
 		&originName, &originAddr, &originLat, &originLng,
@@ -202,66 +335,76 @@ func (h *TripHandler) GetTrip(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		log.Printf("Query error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
 
-	// Build response with nested objects
-	response := map[string]interface{}{
-		"id":                       trip.ID,
-		"trip_code":                trip.TripCode,
-		"vehicle_id":               trip.VehicleID,
-		"driver_id":                trip.DriverID,
-		"manager_id":               trip.ManagerID,
-		"origin_warehouse_id":      trip.OriginWarehouseID,
-		"destination_warehouse_id": trip.DestinationWarehouseID,
-		"status":                   trip.Status,
-		"scheduled_start_time":     trip.ScheduledStartTime,
-		"actual_start_time":        trip.ActualStartTime,
-		"scheduled_end_time":       trip.ScheduledEndTime,
-		"actual_end_time":          trip.ActualEndTime,
-		"estimated_distance":       trip.EstimatedDistance,
-		"actual_distance":          trip.ActualDistance,
-		"estimated_duration":       trip.EstimatedDuration,
-		"actual_duration":          trip.ActualDuration,
-		"notes":                    trip.Notes,
-		"created_at":               trip.CreatedAt,
-		"updated_at":               trip.UpdatedAt,
+	// Convert nullables
+	t.ActualStartTime = actualStartTime
+	t.ActualEndTime = actualEndTime
+	t.EstimatedDistance = estimatedDistance
+	t.ActualDistance = actualDistance
+	if estimatedDuration != nil {
+		dur := int(*estimatedDuration)
+		t.EstimatedDuration = &dur
 	}
+	if actualDuration != nil {
+		dur := int(*actualDuration)
+		t.ActualDuration = &dur
+	}
+	t.Notes = notes
 
-	if vehiclePlate.Valid {
-		response["vehicle"] = map[string]interface{}{
-			"license_plate": vehiclePlate.String,
-			"vehicle_type":  vehicleType.String,
+	// Build nested objects
+	if vehiclePlate != nil && vehicleType != nil {
+		t.Vehicle = &struct {
+			LicensePlate string `json:"license_plate"`
+			VehicleType  string `json:"vehicle_type"`
+		}{
+			LicensePlate: *vehiclePlate,
+			VehicleType:  *vehicleType,
 		}
 	}
 
-	if driverName.Valid {
-		response["driver"] = map[string]interface{}{
-			"full_name": driverName.String,
-			"phone":     driverPhone.String,
+	if driverName != nil && driverPhone != nil {
+		t.Driver = &struct {
+			FullName string `json:"full_name"`
+			Phone    string `json:"phone"`
+		}{
+			FullName: *driverName,
+			Phone:    *driverPhone,
 		}
 	}
 
-	if originName.Valid {
-		response["origin_warehouse"] = map[string]interface{}{
-			"name":      originName.String,
-			"address":   originAddr.String,
-			"latitude":  originLat.Float64,
-			"longitude": originLng.Float64,
+	if originName != nil && originAddr != nil && originLat != nil && originLng != nil {
+		t.OriginWarehouse = &struct {
+			Name      string  `json:"name"`
+			Address   string  `json:"address"`
+			Latitude  float64 `json:"latitude"`
+			Longitude float64 `json:"longitude"`
+		}{
+			Name:      *originName,
+			Address:   *originAddr,
+			Latitude:  *originLat,
+			Longitude: *originLng,
 		}
 	}
 
-	if destName.Valid {
-		response["destination_warehouse"] = map[string]interface{}{
-			"name":      destName.String,
-			"address":   destAddr.String,
-			"latitude":  destLat.Float64,
-			"longitude": destLng.Float64,
+	if destName != nil && destAddr != nil && destLat != nil && destLng != nil {
+		t.DestinationWarehouse = &struct {
+			Name      string  `json:"name"`
+			Address   string  `json:"address"`
+			Latitude  float64 `json:"latitude"`
+			Longitude float64 `json:"longitude"`
+		}{
+			Name:      *destName,
+			Address:   *destAddr,
+			Latitude:  *destLat,
+			Longitude: *destLng,
 		}
 	}
 
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, t)
 }
 
 // CreateTrip creates a new trip (Manager/Admin only)
@@ -976,13 +1119,15 @@ func (h *TripHandler) DeleteTrip(c *gin.Context) {
 }
 
 
-// unreserveTripCargo releases reserved inventory when trip is cancelled
+// unreserveTripCargo handles inventory when trip is cancelled
 func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
+	fmt.Printf("[unreserveTripCargo] Handling cancelled trip: %s\n", tripID)
+	
 	// Get all cargo items for this trip
 	rows, err := h.DB.Query(`
-		SELECT product_id, quantity
+		SELECT product_id, quantity, status
 		FROM trip_cargo
-		WHERE trip_id = $1 AND status = 'planned'
+		WHERE trip_id = $1 AND status != 'cancelled'
 	`, tripID)
 	if err != nil {
 		return err
@@ -992,31 +1137,55 @@ func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
 	for rows.Next() {
 		var productID uuid.UUID
 		var quantity float64
+		var status string
 
-		if err := rows.Scan(&productID, &quantity); err != nil {
+		if err := rows.Scan(&productID, &quantity, &status); err != nil {
 			continue
 		}
 
-		// Unreserve inventory
-		_, err = h.DB.Exec(`
-			UPDATE inventory_items
-			SET reserved_quantity = GREATEST(0, reserved_quantity - $1)
-			WHERE warehouse_id = $2 AND product_id = $3
-		`, int(quantity), warehouseID, productID)
+		// If cargo was loaded (POD created), need to return to inventory
+		if status == "loaded" || status == "in_transit" {
+			fmt.Printf("[unreserveTripCargo] Cargo was loaded, returning to inventory: product=%s, qty=%.0f\n", productID, quantity)
+			
+			_, err = h.DB.Exec(`
+				UPDATE inventory_items
+				SET quantity = quantity + $1,
+				    updated_at = CURRENT_TIMESTAMP
+				WHERE warehouse_id = $2 AND product_id = $3
+			`, int(quantity), warehouseID, productID)
+			if err != nil {
+				fmt.Printf("[unreserveTripCargo] ERROR: Failed to return inventory: %v\n", err)
+			}
+
+			// Log stock movement IN (return to warehouse)
+			_, err = h.DB.Exec(`
+				INSERT INTO stock_movements (
+					id, warehouse_id, product_id, movement_type, quantity,
+					trip_id, reference_number, reason, created_by
+				) VALUES ($1, $2, $3, 'in', $4, $5, $6, $7, $8)
+			`, uuid.New(), warehouseID, productID, int(quantity),
+				tripID, fmt.Sprintf("TRIP-CANCEL-%s", tripID.String()[:8]),
+				"Trip cancelled - cargo returned to warehouse", uuid.Nil)
+		}
+		// If status is 'planned', no inventory action needed (wasn't loaded yet)
 	}
 
 	// Update cargo status to cancelled
 	_, err = h.DB.Exec(`
 		UPDATE trip_cargo
-		SET status = 'cancelled'
-		WHERE trip_id = $1 AND status = 'planned'
+		SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+		WHERE trip_id = $1 AND status != 'cancelled'
 	`, tripID)
 
+	fmt.Printf("[unreserveTripCargo] ✓ Cargo status updated to cancelled\n")
 	return err
 }
 
 // processCargoDelivery handles automatic stock movement when trip is completed
 func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWarehouseID, userID uuid.UUID) error {
+	fmt.Printf("[processCargoDelivery] Starting for trip: %s\n", tripID)
+	fmt.Printf("[processCargoDelivery] Origin: %s, Destination: %s\n", originWarehouseID, destWarehouseID)
+	
 	// Get all cargo items for this trip
 	rows, err := h.DB.Query(`
 		SELECT id, product_id, quantity, unit
@@ -1024,49 +1193,36 @@ func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWareho
 		WHERE trip_id = $1 AND status != 'cancelled'
 	`, tripID)
 	if err != nil {
+		fmt.Printf("[processCargoDelivery] ERROR: Failed to query cargo: %v\n", err)
 		return err
 	}
 	defer rows.Close()
 
 	tx, err := h.DB.Begin()
 	if err != nil {
+		fmt.Printf("[processCargoDelivery] ERROR: Failed to begin transaction: %v\n", err)
 		return err
 	}
 	defer tx.Rollback()
 
+	cargoCount := 0
 	for rows.Next() {
 		var cargoID, productID uuid.UUID
 		var quantity float64
 		var unit string
 
 		if err := rows.Scan(&cargoID, &productID, &quantity, &unit); err != nil {
-			continue
+			fmt.Printf("[processCargoDelivery] ERROR: Failed to scan cargo row: %v\n", err)
+			return fmt.Errorf("failed to scan cargo: %w", err)
 		}
 
-		// 1. Reduce stock from origin warehouse
-		_, err = tx.Exec(`
-			UPDATE inventory_items
-			SET quantity = quantity - $1,
-			    reserved_quantity = reserved_quantity - $1
-			WHERE warehouse_id = $2 AND product_id = $3
-		`, int(quantity), originWarehouseID, productID)
-		if err != nil {
-			continue
-		}
+		cargoCount++
+		fmt.Printf("[processCargoDelivery] Processing cargo %d: product=%s, quantity=%.0f\n", cargoCount, productID, quantity)
 
-		// 2. Create stock movement OUT record
-		_, err = tx.Exec(`
-			INSERT INTO stock_movements (
-				id, warehouse_id, product_id, movement_type, quantity,
-				from_warehouse_id, to_warehouse_id, trip_id,
-				reference_number, reason, created_by
-			) VALUES ($1, $2, $3, 'out', $4, $5, $6, $7, $8, $9, $10)
-		`, uuid.New(), originWarehouseID, productID, int(quantity),
-			originWarehouseID, destWarehouseID, tripID,
-			fmt.Sprintf("TRIP-%s", tripID.String()[:8]),
-			"Automatic stock movement - Trip completed", userID)
+		// NOTE: Origin warehouse stock was already reduced when POD Loading was created
+		// We only need to add to destination warehouse here
 
-		// 3. Increase stock at destination warehouse
+		// 1. Increase stock at destination warehouse
 		// Check if inventory item exists
 		var existingID uuid.UUID
 		err = tx.QueryRow(`
@@ -1076,21 +1232,38 @@ func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWareho
 
 		if err == sql.ErrNoRows {
 			// Create new inventory item
+			fmt.Printf("[processCargoDelivery] Creating new inventory item at destination\n")
 			_, err = tx.Exec(`
 				INSERT INTO inventory_items (
-					id, warehouse_id, product_id, quantity, reserved_quantity
-				) VALUES ($1, $2, $3, $4, 0)
+					id, warehouse_id, product_id, quantity, reserved_quantity,
+					created_at, updated_at
+				) VALUES ($1, $2, $3, $4, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 			`, uuid.New(), destWarehouseID, productID, int(quantity))
+			if err != nil {
+				fmt.Printf("[processCargoDelivery] ERROR: Failed to create destination inventory: %v\n", err)
+				return fmt.Errorf("failed to create destination inventory: %w", err)
+			}
+			fmt.Printf("[processCargoDelivery] ✓ Created new inventory at destination with quantity %d\n", int(quantity))
+		} else if err != nil {
+			fmt.Printf("[processCargoDelivery] ERROR: Failed to check destination inventory: %v\n", err)
+			return fmt.Errorf("failed to check destination inventory: %w", err)
 		} else {
 			// Update existing inventory
+			fmt.Printf("[processCargoDelivery] Updating existing inventory at destination\n")
 			_, err = tx.Exec(`
 				UPDATE inventory_items
-				SET quantity = quantity + $1
+				SET quantity = quantity + $1,
+				    updated_at = CURRENT_TIMESTAMP
 				WHERE warehouse_id = $2 AND product_id = $3
 			`, int(quantity), destWarehouseID, productID)
+			if err != nil {
+				fmt.Printf("[processCargoDelivery] ERROR: Failed to update destination inventory: %v\n", err)
+				return fmt.Errorf("failed to update destination inventory: %w", err)
+			}
+			fmt.Printf("[processCargoDelivery] ✓ Added %d to destination warehouse\n", int(quantity))
 		}
 
-		// 4. Create stock movement IN record
+		// 2. Create stock movement IN record
 		_, err = tx.Exec(`
 			INSERT INTO stock_movements (
 				id, warehouse_id, product_id, movement_type, quantity,
@@ -1101,16 +1274,32 @@ func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWareho
 			originWarehouseID, destWarehouseID, tripID,
 			fmt.Sprintf("TRIP-%s", tripID.String()[:8]),
 			"Automatic stock movement - Trip completed", userID)
+		if err != nil {
+			fmt.Printf("[processCargoDelivery] ERROR: Failed to create IN movement: %v\n", err)
+			return fmt.Errorf("failed to create IN movement: %w", err)
+		}
+		fmt.Printf("[processCargoDelivery] ✓ Created IN movement record\n")
 
-		// 5. Update cargo status to delivered
+		// 3. Update cargo status to delivered
 		_, err = tx.Exec(`
 			UPDATE trip_cargo
-			SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP
+			SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 			WHERE id = $1
 		`, cargoID)
+		if err != nil {
+			fmt.Printf("[processCargoDelivery] ERROR: Failed to update cargo status: %v\n", err)
+			return fmt.Errorf("failed to update cargo status: %w", err)
+		}
+		fmt.Printf("[processCargoDelivery] ✓ Updated cargo status to delivered\n")
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		fmt.Printf("[processCargoDelivery] ERROR: Failed to commit transaction: %v\n", err)
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	fmt.Printf("[processCargoDelivery] SUCCESS: Processed %d cargo items\n", cargoCount)
+	return nil
 }
 
 

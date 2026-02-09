@@ -18,11 +18,21 @@ type WarehouseHandler struct {
 
 // GetWarehouses retrieves all warehouses
 func (h *WarehouseHandler) GetWarehouses(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	status := c.Query("status")
+	region := c.Query("region")
+	managerID := c.Query("manager_id")
 
 	query := `
 		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status, 
-		       total_capacity, capacity_unit, current_utilization, created_at, updated_at
+		       region, manager_id, total_capacity, capacity_unit, current_utilization, created_at, updated_at, company_id
 		FROM warehouses
 		WHERE 1=1
 	`
@@ -30,9 +40,28 @@ func (h *WarehouseHandler) GetWarehouses(c *gin.Context) {
 	args := []interface{}{}
 	argPos := 1
 
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
+
 	if status != "" {
 		query += fmt.Sprintf(" AND status = $%d", argPos)
 		args = append(args, status)
+		argPos++
+	}
+
+	if region != "" {
+		query += fmt.Sprintf(" AND region = $%d", argPos)
+		args = append(args, region)
+		argPos++
+	}
+
+	if managerID != "" {
+		query += fmt.Sprintf(" AND manager_id = $%d", argPos)
+		args = append(args, managerID)
 		argPos++
 	}
 
@@ -48,12 +77,14 @@ func (h *WarehouseHandler) GetWarehouses(c *gin.Context) {
 	warehouses := []models.Warehouse{}
 	for rows.Next() {
 		var warehouse models.Warehouse
+		var companyID *uuid.UUID
 		err := rows.Scan(
 			&warehouse.ID, &warehouse.Name, &warehouse.Code, &warehouse.Address,
 			&warehouse.Latitude, &warehouse.Longitude, &warehouse.ContactPerson,
 			&warehouse.ContactPhone, &warehouse.Status,
+			&warehouse.Region, &warehouse.ManagerID,
 			&warehouse.TotalCapacity, &warehouse.CapacityUnit, &warehouse.CurrentUtilization,
-			&warehouse.CreatedAt, &warehouse.UpdatedAt,
+			&warehouse.CreatedAt, &warehouse.UpdatedAt, &companyID,
 		)
 		if err != nil {
 			continue
@@ -76,7 +107,7 @@ func (h *WarehouseHandler) GetWarehouse(c *gin.Context) {
 	var warehouse models.Warehouse
 	query := `
 		SELECT id, name, code, address, latitude, longitude, contact_person, contact_phone, status,
-		       total_capacity, capacity_unit, current_utilization, created_at, updated_at
+		       region, manager_id, total_capacity, capacity_unit, current_utilization, created_at, updated_at
 		FROM warehouses
 		WHERE id = $1
 	`
@@ -84,6 +115,7 @@ func (h *WarehouseHandler) GetWarehouse(c *gin.Context) {
 		&warehouse.ID, &warehouse.Name, &warehouse.Code, &warehouse.Address,
 		&warehouse.Latitude, &warehouse.Longitude, &warehouse.ContactPerson,
 		&warehouse.ContactPhone, &warehouse.Status,
+		&warehouse.Region, &warehouse.ManagerID,
 		&warehouse.TotalCapacity, &warehouse.CapacityUnit, &warehouse.CurrentUtilization,
 		&warehouse.CreatedAt, &warehouse.UpdatedAt,
 	)
@@ -102,26 +134,47 @@ func (h *WarehouseHandler) GetWarehouse(c *gin.Context) {
 
 // CreateWarehouse creates a new warehouse (Admin only)
 func (h *WarehouseHandler) CreateWarehouse(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Company ID required"})
+		return
+	}
+
 	var req models.CreateWarehouseRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
+	// Auto-detect region based on latitude if not provided
+	region := req.Region
+	if region == nil || *region == "" {
+		detectedRegion := detectRegion(req.Latitude)
+		region = &detectedRegion
+	}
+
 	query := `
-		INSERT INTO warehouses (name, code, address, latitude, longitude, contact_person, contact_phone, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
-		RETURNING id, name, code, address, latitude, longitude, contact_person, contact_phone, status, created_at
+		INSERT INTO warehouses (name, code, address, latitude, longitude, contact_person, contact_phone, region, manager_id, status, company_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10)
+		RETURNING id, name, code, address, latitude, longitude, contact_person, contact_phone, region, manager_id, status, created_at
 	`
 
 	var warehouse models.Warehouse
 	err := h.DB.QueryRow(query,
 		req.Name, req.Code, req.Address, req.Latitude, req.Longitude,
-		req.ContactPerson, req.ContactPhone,
+		req.ContactPerson, req.ContactPhone, region, req.ManagerID, *userCompanyID,
 	).Scan(
 		&warehouse.ID, &warehouse.Name, &warehouse.Code, &warehouse.Address,
 		&warehouse.Latitude, &warehouse.Longitude, &warehouse.ContactPerson,
-		&warehouse.ContactPhone, &warehouse.Status, &warehouse.CreatedAt,
+		&warehouse.ContactPhone, &warehouse.Region, &warehouse.ManagerID,
+		&warehouse.Status, &warehouse.CreatedAt,
 	)
 
 	if err != nil {
@@ -136,8 +189,27 @@ func (h *WarehouseHandler) CreateWarehouse(c *gin.Context) {
 	c.JSON(http.StatusCreated, warehouse)
 }
 
+// detectRegion auto-detects region based on latitude
+func detectRegion(latitude float64) string {
+	if latitude > 20 {
+		return "north" // North Vietnam (Hanoi area)
+	} else if latitude >= 15 && latitude <= 20 {
+		return "central" // Central Vietnam
+	} else {
+		return "south" // South Vietnam (Ho Chi Minh area)
+	}
+}
+
 // UpdateWarehouse updates warehouse information (Admin only)
 func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	warehouseID := c.Param("id")
 	warehouseUUID, err := uuid.Parse(warehouseID)
 	if err != nil {
@@ -153,6 +225,8 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 		ContactPerson      *string  `json:"contact_person"`
 		ContactPhone       *string  `json:"contact_phone"`
 		Status             *string  `json:"status"`
+		Region             *string  `json:"region"`
+		ManagerID          *string  `json:"manager_id"`
 		TotalCapacity      *float64 `json:"total_capacity"`
 		CapacityUnit       *string  `json:"capacity_unit"`
 		CurrentUtilization *float64 `json:"current_utilization"`
@@ -227,18 +301,34 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 		argPos++
 	}
 
+	if req.Region != nil {
+		updates = append(updates, fmt.Sprintf("region = $%d", argPos))
+		args = append(args, *req.Region)
+		argPos++
+	}
+
+	if req.ManagerID != nil {
+		updates = append(updates, fmt.Sprintf("manager_id = $%d", argPos))
+		args = append(args, *req.ManagerID)
+		argPos++
+	}
+
 	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No fields to update"})
 		return
 	}
 
 	updates = append(updates, "updated_at = CURRENT_TIMESTAMP")
-	updates = append(updates, fmt.Sprintf("id = $%d", argPos))
-	args = append(args, warehouseUUID)
 
-	query := "UPDATE warehouses SET " + strings.Join(updates[:len(updates)-1], ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
-	args = args[:len(args)-1]
+	query := "UPDATE warehouses SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
 	args = append(args, warehouseUUID)
+	argPos++
+
+	// Add company isolation filter
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+	}
 
 	result, err := h.DB.Exec(query, args...)
 	if err != nil {
@@ -257,6 +347,14 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 
 // DeleteWarehouse deletes a warehouse (Admin only)
 func (h *WarehouseHandler) DeleteWarehouse(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	warehouseID := c.Param("id")
 	warehouseUUID, err := uuid.Parse(warehouseID)
 	if err != nil {
@@ -264,9 +362,16 @@ func (h *WarehouseHandler) DeleteWarehouse(c *gin.Context) {
 		return
 	}
 
-	// Soft delete by setting status to inactive
+	// Soft delete by setting status to inactive with company isolation
 	query := "UPDATE warehouses SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = $1"
-	result, err := h.DB.Exec(query, warehouseUUID)
+	args := []interface{}{warehouseUUID}
+	
+	if userCompanyID != nil {
+		query += " AND company_id = $2"
+		args = append(args, *userCompanyID)
+	}
+	
+	result, err := h.DB.Exec(query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete warehouse"})
 		return

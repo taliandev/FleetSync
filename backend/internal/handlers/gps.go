@@ -14,7 +14,6 @@ type GPSHandler struct {
 	DB *sql.DB
 }
 
-// CreateGPSLocation records a GPS location update
 func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 	var req models.CreateGPSLocationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -22,7 +21,6 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 		return
 	}
 
-	// Verify trip exists and belongs to driver
 	userID, _ := c.Get("user_id")
 	userIDUUID := userID.(uuid.UUID)
 
@@ -37,14 +35,12 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 		return
 	}
 
-	// Only driver assigned to trip can send GPS updates
 	userRole, _ := c.Get("user_role")
 	if userRole == "driver" && tripDriverID != userIDUUID {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized for this trip"})
 		return
 	}
 
-	// Insert GPS location
 	query := `
 		INSERT INTO gps_locations (trip_id, latitude, longitude, speed, heading, accuracy)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -68,7 +64,6 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 	})
 }
 
-// GetTripLocations retrieves GPS locations for a trip
 func (h *GPSHandler) GetTripLocations(c *gin.Context) {
 	tripID := c.Param("trip_id")
 	tripUUID, err := uuid.Parse(tripID)

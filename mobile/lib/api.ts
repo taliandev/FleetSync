@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BASE_URL = 'http://192.168.1.254:8080/api';
+const BASE_URL = 'http://192.168.1.192:8080/api';
 const WS_URL_BASE = BASE_URL.replace(/^http/, 'ws');
 
 export type LoginResponse = {
@@ -299,6 +299,61 @@ export const api = {
 		}
 
 		return (await res.json()) as { url: string; filename: string; size: number };
+	},
+	async uploadInvoice(fuelRecordId: string, imageUri: string) {
+		const formData = new FormData();
+		const filename = imageUri.split('/').pop() || 'invoice.jpg';
+		const match = /\.(\w+)$/.exec(filename);
+		const type = match ? `image/${match[1]}` : 'image/jpeg';
+
+		formData.append('image', {
+			uri: imageUri,
+			name: filename,
+			type,
+		} as any);
+
+		formData.append('fuel_record_id', fuelRecordId);
+
+		const token = await AsyncStorage.getItem('auth_token');
+		const headers: Record<string, string> = {};
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+
+		const res = await fetch(`${BASE_URL}/fuel-invoices/upload`, {
+			method: 'POST',
+			headers,
+			body: formData,
+		});
+
+		if (!res.ok) {
+			const errorText = await res.text();
+			throw new Error(errorText || 'Invoice upload failed');
+		}
+
+		return (await res.json()) as {
+			invoice_id: string;
+			image_url: string;
+			status: string;
+		};
+	},
+	async getInvoice(invoiceId: string) {
+		return request<{
+			id: string;
+			fuel_record_id: string;
+			image_url: string;
+			status: 'pending' | 'processing' | 'extracted' | 'failed';
+			total_amount?: number;
+			fuel_quantity?: number;
+			unit_price?: number;
+			invoice_number?: string;
+			station_name?: string;
+			raw_text?: string;
+			ocr_confidence?: number;
+			error_message?: string;
+			created_at: string;
+			updated_at: string;
+		}>(`/fuel-invoices/${invoiceId}`, { method: 'GET' });
 	},
 	async getProfile() {
 		return request<LoginResponse['user']>('/auth/profile', {

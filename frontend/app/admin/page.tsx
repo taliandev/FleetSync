@@ -2,34 +2,33 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getUsers, getVehicles, getWarehouses, getTrips } from '@/lib/api'
+import { getCompanies, getUsers, getSubscriptionPlans, getCompanySubscriptions } from '@/lib/api'
 import {
   Users,
-  Truck,
-  Warehouse,
-  MapPin,
-  TrendingUp,
+  Building2,
+  CreditCard,
   Activity,
   Database,
   Server,
-  Wifi,
   Settings,
   UserCog,
   Package,
   BarChart3,
   ArrowUpRight,
   CheckCircle2,
-  Clock,
   AlertCircle,
+  Shield,
 } from 'lucide-react'
 
 export default function AdminDashboard() {
   const router = useRouter()
   const [stats, setStats] = useState({
-    users: 0,
-    vehicles: 0,
-    warehouses: 0,
-    activeTrips: 0,
+    companies: 0,
+    activeCompanies: 0,
+    suspendedCompanies: 0,
+    totalUsers: 0,
+    activeSubscriptions: 0,
+    totalPlans: 0,
   })
   const [loading, setLoading] = useState(true)
 
@@ -39,17 +38,20 @@ export default function AdminDashboard() {
 
   const loadStats = async () => {
     try {
-      const [users, vehicles, warehouses, trips] = await Promise.all([
+      const [companies, users, plans, subscriptions] = await Promise.all([
+        getCompanies(),
         getUsers(),
-        getVehicles(),
-        getWarehouses(),
-        getTrips({ status: 'in_progress' }),
+        getSubscriptionPlans(),
+        getCompanySubscriptions(),
       ])
+      
       setStats({
-        users: users.length,
-        vehicles: vehicles.length,
-        warehouses: warehouses.length,
-        activeTrips: trips.length,
+        companies: companies.length,
+        activeCompanies: companies.filter((c: any) => c.status === 'active').length,
+        suspendedCompanies: companies.filter((c: any) => c.status === 'suspended').length,
+        totalUsers: users.length,
+        activeSubscriptions: subscriptions.filter((s: any) => s.status === 'active').length,
+        totalPlans: plans.length,
       })
     } catch (error) {
       console.error('Failed to load stats:', error)
@@ -60,48 +62,48 @@ export default function AdminDashboard() {
 
   const statCards = [
     {
-      label: 'Total Users',
-      value: stats.users,
-      icon: Users,
+      label: 'Total Companies',
+      value: stats.companies,
+      icon: Building2,
       color: 'from-blue-500 to-blue-600',
       bgColor: 'bg-blue-500/10',
       textColor: 'text-blue-600 dark:text-blue-400',
-      path: '/admin/users',
-      change: '+12%',
-      changeType: 'increase',
+      path: '/admin/companies',
+      change: `${stats.activeCompanies} active`,
+      changeType: 'info',
     },
     {
-      label: 'Active Vehicles',
-      value: stats.vehicles,
-      icon: Truck,
+      label: 'Active Subscriptions',
+      value: stats.activeSubscriptions,
+      icon: CreditCard,
       color: 'from-green-500 to-green-600',
       bgColor: 'bg-green-500/10',
       textColor: 'text-green-600 dark:text-green-400',
-      path: '/admin/vehicles',
-      change: '+8%',
-      changeType: 'increase',
+      path: '/admin/subscriptions',
+      change: `${stats.totalPlans} plans`,
+      changeType: 'info',
     },
     {
-      label: 'Warehouses',
-      value: stats.warehouses,
-      icon: Warehouse,
+      label: 'Total Users',
+      value: stats.totalUsers,
+      icon: Users,
       color: 'from-purple-500 to-purple-600',
       bgColor: 'bg-purple-500/10',
       textColor: 'text-purple-600 dark:text-purple-400',
-      path: '/admin/warehouses',
-      change: '+3',
-      changeType: 'increase',
+      path: '/admin/users',
+      change: 'All companies',
+      changeType: 'info',
     },
     {
-      label: 'Active Trips',
-      value: stats.activeTrips,
-      icon: MapPin,
-      color: 'from-orange-500 to-orange-600',
-      bgColor: 'bg-orange-500/10',
-      textColor: 'text-orange-600 dark:text-orange-400',
-      path: '/admin/trips',
-      change: '+24%',
-      changeType: 'increase',
+      label: 'Suspended',
+      value: stats.suspendedCompanies,
+      icon: AlertCircle,
+      color: 'from-red-500 to-red-600',
+      bgColor: 'bg-red-500/10',
+      textColor: 'text-red-600 dark:text-red-400',
+      path: '/admin/companies',
+      change: 'Needs attention',
+      changeType: 'warning',
     },
   ]
 
@@ -111,10 +113,10 @@ export default function AdminDashboard() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-3xl font-bold text-black dark:text-white mb-2">
-            System Overview
+            Super Admin Dashboard
           </h2>
           <p className="text-gray-600 dark:text-gray-400">
-            Monitor and manage your entire logistics system
+            Manage companies, subscriptions, and system-wide settings
           </p>
         </div>
         <div className="flex items-center gap-2 px-4 py-2 bg-green-500/10 border border-green-500/20 rounded-full">
@@ -140,13 +142,11 @@ export default function AdminDashboard() {
                 onClick={() => router.push(stat.path)}
                 className="group relative bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-2xl p-6 hover:shadow-xl dark:hover:border-white/20 transition-all cursor-pointer overflow-hidden"
               >
-                {/* Background gradient on hover */}
                 <div
                   className={`absolute inset-0 bg-gradient-to-br ${stat.color} opacity-0 group-hover:opacity-5 transition-opacity`}
                 ></div>
 
                 <div className="relative">
-                  {/* Icon and Arrow */}
                   <div className="flex items-start justify-between mb-4">
                     <div
                       className={`${stat.bgColor} p-3 rounded-xl group-hover:scale-110 transition-transform`}
@@ -156,18 +156,19 @@ export default function AdminDashboard() {
                     <ArrowUpRight className="w-5 h-5 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
 
-                  {/* Value */}
                   <div className="text-4xl font-bold text-black dark:text-white mb-2">
                     {stat.value.toLocaleString()}
                   </div>
 
-                  {/* Label and Change */}
                   <div className="flex items-center justify-between">
                     <div className="text-sm text-gray-600 dark:text-gray-400">
                       {stat.label}
                     </div>
-                    <div className="flex items-center gap-1 text-xs font-semibold text-green-600 dark:text-green-400">
-                      <TrendingUp className="w-3 h-3" />
+                    <div className={`text-xs font-semibold ${
+                      stat.changeType === 'warning' 
+                        ? 'text-red-600 dark:text-red-400' 
+                        : 'text-gray-600 dark:text-gray-400'
+                    }`}>
                       {stat.change}
                     </div>
                   </div>
@@ -205,9 +206,9 @@ export default function AdminDashboard() {
                 uptime: '99.8%',
               },
               {
-                icon: Wifi,
-                label: 'WebSocket',
-                status: `${stats.activeTrips} connections`,
+                icon: Shield,
+                label: 'Auth Service',
+                status: `${stats.totalUsers} users`,
                 uptime: '100%',
               },
             ].map((item, i) => {
@@ -254,36 +255,36 @@ export default function AdminDashboard() {
               <BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
             <h3 className="text-lg font-semibold text-black dark:text-white">
-              Quick Metrics
+              Platform Metrics
             </h3>
           </div>
           <div className="space-y-3">
             {[
               {
-                icon: Users,
-                label: 'Active Drivers',
-                value: Math.floor(stats.users * 0.6),
+                icon: Building2,
+                label: 'Active Companies',
+                value: stats.activeCompanies,
                 color: 'text-blue-600 dark:text-blue-400',
                 bgColor: 'bg-blue-500/10',
               },
               {
-                icon: Truck,
-                label: 'Available Vehicles',
-                value: Math.floor(stats.vehicles * 0.7),
+                icon: CreditCard,
+                label: 'Paid Subscriptions',
+                value: stats.activeSubscriptions,
                 color: 'text-green-600 dark:text-green-400',
                 bgColor: 'bg-green-500/10',
               },
               {
-                icon: Clock,
-                label: 'Pending Trips',
-                value: Math.floor(stats.activeTrips * 0.3),
-                color: 'text-orange-600 dark:text-orange-400',
-                bgColor: 'bg-orange-500/10',
+                icon: AlertCircle,
+                label: 'Suspended Accounts',
+                value: stats.suspendedCompanies,
+                color: 'text-red-600 dark:text-red-400',
+                bgColor: 'bg-red-500/10',
               },
               {
-                icon: MapPin,
-                label: 'Total Routes',
-                value: stats.warehouses * 2,
+                icon: Users,
+                label: 'Platform Users',
+                value: stats.totalUsers,
                 color: 'text-purple-600 dark:text-purple-400',
                 bgColor: 'bg-purple-500/10',
               },
@@ -327,25 +328,25 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             {
-              label: 'Manage Users',
-              icon: UserCog,
-              path: '/admin/users',
+              label: 'Manage Companies',
+              icon: Building2,
+              path: '/admin/companies',
               color: 'from-blue-500 to-blue-600',
               bgColor: 'bg-blue-500/10',
               iconColor: 'text-blue-600 dark:text-blue-400',
             },
             {
-              label: 'Manage Vehicles',
-              icon: Truck,
-              path: '/admin/vehicles',
+              label: 'Subscription Plans',
+              icon: Package,
+              path: '/admin/plans',
               color: 'from-green-500 to-green-600',
               bgColor: 'bg-green-500/10',
               iconColor: 'text-green-600 dark:text-green-400',
             },
             {
-              label: 'Manage Warehouses',
-              icon: Package,
-              path: '/admin/warehouses',
+              label: 'Manage Users',
+              icon: UserCog,
+              path: '/admin/users',
               color: 'from-purple-500 to-purple-600',
               bgColor: 'bg-purple-500/10',
               iconColor: 'text-purple-600 dark:text-purple-400',
@@ -366,7 +367,6 @@ export default function AdminDashboard() {
                 onClick={() => router.push(action.path)}
                 className="group relative p-6 bg-gray-50 dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10 hover:border-gray-300 dark:hover:border-white/20 rounded-2xl transition-all text-center overflow-hidden"
               >
-                {/* Gradient background on hover */}
                 <div
                   className={`absolute inset-0 bg-gradient-to-br ${action.color} opacity-0 group-hover:opacity-5 transition-opacity`}
                 ></div>

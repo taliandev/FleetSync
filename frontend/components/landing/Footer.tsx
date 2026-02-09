@@ -63,10 +63,10 @@ export default function Footer() {
       { label: 'Hotline: 1900-xxxx', href: 'tel:1900xxxx' }
     ],
     legal: [
-      { label: 'Privacy Policy', href: '#privacy' },
-      { label: 'Terms of Service', href: '#terms' },
-      { label: 'Security', href: '#security' },
-      { label: 'Cookie Policy', href: '#cookies' }
+      { label: 'Privacy Policy', href: '/privacy' },
+      { label: 'Terms of Service', href: '/terms' },
+      { label: 'Security', href: '/security' },
+      { label: 'Cookie Policy', href: '/cookie-policy' }
     ]
   }
 

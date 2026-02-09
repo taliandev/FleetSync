@@ -90,15 +90,18 @@ export default function TrackScreen() {
 		try {
 			// Get both assigned and in_progress trips
 			const [assignedTrips, inProgressTrips] = await Promise.all([
-				api.getMyTrips({ status: 'assigned' }),
-				api.getMyTrips({ status: 'in_progress' })
+				api.getMyTrips({ status: 'assigned' }).catch(() => []),
+				api.getMyTrips({ status: 'in_progress' }).catch(() => [])
 			]);
 			
-			console.log('Track screen - Assigned trips:', assignedTrips.length);
-			console.log('Track screen - In progress trips:', inProgressTrips.length);
+			console.log('Track screen - Assigned trips:', assignedTrips?.length || 0);
+			console.log('Track screen - In progress trips:', inProgressTrips?.length || 0);
 			
 			// Prioritize in_progress, then assigned
-			const allTrips = [...(inProgressTrips as any[]), ...(assignedTrips as any[])];
+			const allTrips = [
+				...(Array.isArray(inProgressTrips) ? inProgressTrips : []),
+				...(Array.isArray(assignedTrips) ? assignedTrips : [])
+			];
 			const tripBasic = allTrips[0] ?? null;
 			
 			if (tripBasic) {

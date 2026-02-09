@@ -159,16 +159,10 @@ func AddTripCargo(db *sql.DB) gin.HandlerFunc {
 				return
 			}
 
-			// Reserve inventory
-			_, err = tx.Exec(`
-				UPDATE inventory_items
-				SET reserved_quantity = reserved_quantity + $1
-				WHERE warehouse_id = $2 AND product_id = $3
-			`, int(item.Quantity), originWarehouseID, item.ProductID)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reserve inventory"})
-				return
-			}
+			// NOTE: Inventory will be reduced when driver creates POD Loading (not here)
+			// We only check availability, not reserve yet
+			fmt.Printf("[AddTripCargo] ✓ Added cargo: product=%s, quantity=%.0f (inventory will be reduced on POD loading)\n", 
+				item.ProductID, item.Quantity)
 
 			addedCargo = append(addedCargo, models.TripCargo{
 				ID:        cargoID,
@@ -268,27 +262,43 @@ func RemoveTripCargo(db *sql.DB) gin.HandlerFunc {
 		var productID uuid.UUID
 		var quantity float64
 		var originWarehouseID uuid.UUID
+		var cargoStatus string
 		err = tx.QueryRow(`
-			SELECT tc.product_id, tc.quantity, t.origin_warehouse_id
+			SELECT tc.product_id, tc.quantity, tc.status, t.origin_warehouse_id
 			FROM trip_cargo tc
 			JOIN trips t ON tc.trip_id = t.id
 			WHERE tc.id = $1 AND tc.trip_id = $2
-		`, cargoID, tripID).Scan(&productID, &quantity, &originWarehouseID)
+		`, cargoID, tripID).Scan(&productID, &quantity, &cargoStatus, &originWarehouseID)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Cargo not found"})
 			return
 		}
 
-		// Unreserve inventory
-		_, err = tx.Exec(`
-			UPDATE inventory_items
-			SET reserved_quantity = reserved_quantity - $1
-			WHERE warehouse_id = $2 AND product_id = $3
-		`, int(quantity), originWarehouseID, productID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to unreserve inventory"})
-			return
+		// If cargo was already loaded (POD created), need to add back to inventory
+		if cargoStatus == "loaded" || cargoStatus == "in_transit" {
+			fmt.Printf("[RemoveTripCargo] Cargo was loaded, adding back to inventory\n")
+			_, err = tx.Exec(`
+				UPDATE inventory_items
+				SET quantity = quantity + $1,
+				    updated_at = CURRENT_TIMESTAMP
+				WHERE warehouse_id = $2 AND product_id = $3
+			`, int(quantity), originWarehouseID, productID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to restore inventory"})
+				return
+			}
+
+			// Log stock movement IN (return to warehouse)
+			_, err = tx.Exec(`
+				INSERT INTO stock_movements (
+					id, warehouse_id, product_id, movement_type, quantity,
+					reference_number, reason, created_by
+				) VALUES ($1, $2, $3, 'in', $4, $5, $6, $7)
+			`, uuid.New(), originWarehouseID, productID, int(quantity),
+				fmt.Sprintf("CARGO-REMOVE-%s", cargoID),
+				"Cargo removed - returned to warehouse", uuid.Nil)
 		}
+		// If cargo status is 'planned', no inventory action needed (wasn't reserved yet)
 
 		// Delete cargo
 		_, err = tx.Exec(`DELETE FROM trip_cargo WHERE id = $1`, cargoID)

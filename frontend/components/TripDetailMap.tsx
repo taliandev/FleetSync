@@ -69,18 +69,7 @@ export default function TripDetailMap({ trip, locations }: TripDetailMapProps) {
     allPoints.push([loc.latitude, loc.longitude])
   })
 
-  // Default center (Vietnam)
-  const defaultCenter: [number, number] = [10.8231, 106.6297]
-  const center = allPoints.length > 0 
-    ? [
-        allPoints.reduce((sum, p) => sum + p[0], 0) / allPoints.length,
-        allPoints.reduce((sum, p) => sum + p[1], 0) / allPoints.length,
-      ] as [number, number]
-    : defaultCenter
 
-  const bounds = allPoints.length > 0 
-    ? L.latLngBounds(allPoints)
-    : L.latLngBounds([defaultCenter])
 
   // Create custom icons
   const originIcon = L.divIcon({
@@ -97,7 +86,7 @@ export default function TripDetailMap({ trip, locations }: TripDetailMapProps) {
         align-items: center;
         justify-content: center;
         font-size: 16px;
-      ">📍</div>
+      "></div>
     `,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
@@ -152,17 +141,16 @@ export default function TripDetailMap({ trip, locations }: TripDetailMapProps) {
   return (
     <div className="w-full h-full rounded-lg overflow-hidden">
       <MapContainer
-        center={center}
         zoom={13}
         style={{ height: '100%', width: '100%' }}
         scrollWheelZoom={true}
+        maxBoundsViscosity={1.0}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         
-        <MapBounds bounds={bounds} />
 
         {/* Origin Warehouse */}
         {trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude && (

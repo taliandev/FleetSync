@@ -20,6 +20,7 @@ import { useAuth } from '@/store/auth';
 import { Picker } from '@react-native-picker/picker';
 import SOSButton from '@/components/SOSButton';
 import useSOS from '@/store/sos';
+import InvoiceScannerModal from '@/components/InvoiceScannerModal';
 
 type TracePoint = { latitude: number; longitude: number; timestamp?: string };
 
@@ -33,6 +34,7 @@ export default function DriverHome() {
 	const [rejectCategory, setRejectCategory] = useState('');
 	const [rejectReason, setRejectReason] = useState('');
 	const [submitting, setSubmitting] = useState(false);
+	const [showInvoiceScanner, setShowInvoiceScanner] = useState(false);
 	const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 
@@ -48,13 +50,17 @@ export default function DriverHome() {
 		try {
 			// Get pending_acceptance, assigned and in_progress trips
 			const [pendingTrips, assignedTrips, inProgressTrips] = await Promise.all([
-				api.getMyTrips({ status: 'pending_acceptance' }),
-				api.getMyTrips({ status: 'assigned' }),
-				api.getMyTrips({ status: 'in_progress' })
+				api.getMyTrips({ status: 'pending_acceptance' }).catch(() => []),
+				api.getMyTrips({ status: 'assigned' }).catch(() => []),
+				api.getMyTrips({ status: 'in_progress' }).catch(() => [])
 			]);
 			
 			// Prioritize: in_progress > assigned > pending_acceptance
-			const allTrips = [...(inProgressTrips as any[]), ...(assignedTrips as any[]), ...(pendingTrips as any[])];
+			const allTrips = [
+				...(Array.isArray(inProgressTrips) ? inProgressTrips : []),
+				...(Array.isArray(assignedTrips) ? assignedTrips : []),
+				...(Array.isArray(pendingTrips) ? pendingTrips : [])
+			];
 			const t = allTrips[0] ?? null;
 			
 			if (!t) {
@@ -177,12 +183,36 @@ export default function DriverHome() {
 		}
 	};
 
-	const categoryLabels: Record<string, string> = {
-		vehicle_issue: 'Xe hỏng',
-		personal_issue: 'Ốm/sự cố cá nhân',
-		overtime_violation: 'Quá tải, vi phạm luật thời gian lái xe',
-		restricted_area: 'Chưa được cấp phép vào địa bàn đặc biệt',
-		other: 'Lý do khác',
+	const handleRefuelScan = async (data: any) => {
+		try {
+			console.log('📝 [Home] Received invoice data:', JSON.stringify(data, null, 2));
+			
+			// Create refuel record with scanned data (map from snake_case)
+			const refuelData = {
+				trip_id: trip.id,
+				fuel_amount: data.fuel_quantity || 0,
+				fuel_cost: data.total_amount || 0,
+				price_per_liter: data.unit_price || 0,
+				station_name: data.station_name || '',
+				receipt_photo_url: data.imageUri || '',
+			};
+			
+			console.log('📤 [Home] Sending refuel data:', JSON.stringify(refuelData, null, 2));
+			
+			await api.createFuelRecord(refuelData);
+			
+			Alert.alert(
+				'Thành công',
+				`Đã ghi nhận đổ xăng:\n` +
+				`Số lít: ${data.fuel_quantity || 'N/A'} lít\n` +
+				`Tổng tiền: ${data.total_amount?.toLocaleString() || 'N/A'} VND\n` +
+				`Đơn giá: ${data.unit_price?.toLocaleString() || 'N/A'} VND/lít`
+			);
+			
+			setShowInvoiceScanner(false);
+		} catch (error: any) {
+			Alert.alert('Lỗi', error.message || 'Không thể ghi nhận đổ xăng');
+		}
 	};
 
 	if (loading) {
@@ -368,6 +398,15 @@ export default function DriverHome() {
 								<ThemedText style={styles.actionIcon}>📋</ThemedText>
 								<ThemedText style={styles.actionText}>Chi tiết</ThemedText>
 							</TouchableOpacity>
+							{trip.status === 'in_progress' && (
+								<TouchableOpacity 
+									style={[styles.actionCard, styles.refuelCard]}
+									onPress={() => setShowInvoiceScanner(true)}
+								>
+									<ThemedText style={styles.actionIcon}>⛽</ThemedText>
+									<ThemedText style={styles.actionText}>Đổ xăng</ThemedText>
+								</TouchableOpacity>
+							)}
 							<TouchableOpacity 
 								style={styles.actionCard}
 								onPress={() => router.push(`/(driver)/incidents/new?trip_id=${trip.id}`)}
@@ -472,6 +511,14 @@ export default function DriverHome() {
 					</View>
 				</View>
 			</Modal>
+
+			{/* Invoice Scanner Modal */}
+			<InvoiceScannerModal
+				visible={showInvoiceScanner}
+				onClose={() => setShowInvoiceScanner(false)}
+				onSuccess={handleRefuelScan}
+				onError={(error) => Alert.alert('Lỗi quét hóa đơn', error)}
+			/>
 
 			{/* SOS Button */}
 			<SOSButton />
@@ -645,6 +692,10 @@ const styles = StyleSheet.create({
 		fontSize: 13,
 		fontWeight: '600',
 		color: '#FFFFFF',
+	},
+	refuelCard: {
+		borderColor: '#F2C94C',
+		borderWidth: 2,
 	},
 	routePoint: {
 		flexDirection: 'row',

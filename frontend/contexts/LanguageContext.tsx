@@ -218,7 +218,7 @@ const translations = {
     'footer.product': 'Product',
     'footer.company': 'Company',
     'footer.support': 'Support',
-    'footer.copyright': '2024 SLog. All rights reserved.',
+    'footer.copyright': '2026 SLog. All rights reserved.',
     
     // Admin Dashboard
     'admin.title': 'Admin Dashboard',
@@ -465,7 +465,7 @@ const translations = {
     'footer.product': 'Sản phẩm',
     'footer.company': 'Công ty',
     'footer.support': 'Hỗ trợ',
-    'footer.copyright': '2024 SLog. Bảo lưu mọi quyền.',
+    'footer.copyright': '2026 SLog. Bảo lưu mọi quyền.',
     
     // Admin Dashboard
     'admin.title': 'Quản trị hệ thống',
