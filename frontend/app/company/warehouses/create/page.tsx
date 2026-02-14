@@ -47,7 +47,7 @@ export default function CreateWarehousePage() {
       await createWarehouse(formData)
       success('Tạo kho thành công')
       setTimeout(() => {
-        router.push('/manager/warehouses')
+        router.push('/company/warehouses')
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể tạo kho')

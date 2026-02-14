@@ -18,6 +18,10 @@ export default function CreateVehiclePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    e.stopPropagation()
+    
+    // Prevent double submission
+    if (loading) return
     
     if (!formData.license_plate.trim()) {
       error('Vui lòng nhập biển số xe')
@@ -40,9 +44,10 @@ export default function CreateVehiclePage() {
         payload_capacity: parseFloat(formData.payload_capacity),
       })
       success('Tạo xe thành công!')
-      setTimeout(() => router.push('/manager/vehicles'), 1500)
+      setTimeout(() => router.push('/company/vehicles'), 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể tạo xe')
+    } finally {
       setLoading(false)
     }
   }

@@ -50,19 +50,19 @@ export default function ReportsPage() {
 
   // Trip Status Distribution
   const tripStatusData = [
-    { name: 'Hoàn thành', value: trips.filter((t) => t.status === 'completed').length, color: '#10b981' },
-    { name: 'Đang thực hiện', value: trips.filter((t) => t.status === 'in_progress').length, color: '#3b82f6' },
-    { name: 'Đã gán', value: trips.filter((t) => t.status === 'assigned').length, color: '#f59e0b' },
-    { name: 'Chờ xử lý', value: trips.filter((t) => t.status === 'pending').length, color: '#6b7280' },
-    { name: 'Đã hủy', value: trips.filter((t) => t.status === 'cancelled').length, color: '#ef4444' },
+    { name: 'Hoàn thành', value: (trips || []).filter((t) => t.status === 'completed').length, color: '#10b981' },
+    { name: 'Đang thực hiện', value: (trips || []).filter((t) => t.status === 'in_progress').length, color: '#3b82f6' },
+    { name: 'Đã gán', value: (trips || []).filter((t) => t.status === 'assigned').length, color: '#f59e0b' },
+    { name: 'Chờ xử lý', value: (trips || []).filter((t) => t.status === 'pending').length, color: '#6b7280' },
+    { name: 'Đã hủy', value: (trips || []).filter((t) => t.status === 'cancelled').length, color: '#ef4444' },
   ].filter((item) => item.value > 0)
 
   // Vehicle Status
   const vehicleStatusData = [
-    { name: 'Khả dụng', value: vehicles.filter((v) => v.status === 'available').length, color: '#10b981' },
-    { name: 'Đang dùng', value: vehicles.filter((v) => v.status === 'in_use').length, color: '#3b82f6' },
-    { name: 'Bảo trì', value: vehicles.filter((v) => v.status === 'maintenance').length, color: '#f59e0b' },
-    { name: 'Không hoạt động', value: vehicles.filter((v) => v.status === 'inactive').length, color: '#6b7280' },
+    { name: 'Khả dụng', value: (vehicles || []).filter((v) => v.status === 'available').length, color: '#10b981' },
+    { name: 'Đang dùng', value: (vehicles || []).filter((v) => v.status === 'in_use').length, color: '#3b82f6' },
+    { name: 'Bảo trì', value: (vehicles || []).filter((v) => v.status === 'maintenance').length, color: '#f59e0b' },
+    { name: 'Không hoạt động', value: (vehicles || []).filter((v) => v.status === 'inactive').length, color: '#6b7280' },
   ].filter((item) => item.value > 0)
 
   // Trips by Day (last 7 days)
@@ -78,49 +78,49 @@ export default function ReportsPage() {
 
   const tripsByDay = getLast7Days().map((date) => ({
     date: new Date(date).toLocaleDateString('vi-VN', { month: 'short', day: 'numeric' }),
-    completed: trips.filter(
+    completed: (trips || []).filter(
       (t) => t.status === 'completed' && t.actual_end_time?.startsWith(date)
     ).length,
-    inProgress: trips.filter(
+    inProgress: (trips || []).filter(
       (t) => t.status === 'in_progress' && t.actual_start_time?.startsWith(date)
     ).length,
-    created: trips.filter((t) => t.created_at?.startsWith(date)).length,
+    created: (trips || []).filter((t) => t.created_at?.startsWith(date)).length,
   }))
 
   // Incident Severity
   const incidentSeverityData = [
-    { name: 'Thấp', value: incidents.filter((i) => i.severity === 'low').length, color: '#10b981' },
-    { name: 'Trung bình', value: incidents.filter((i) => i.severity === 'medium').length, color: '#f59e0b' },
-    { name: 'Cao', value: incidents.filter((i) => i.severity === 'high').length, color: '#f97316' },
-    { name: 'Nghiêm trọng', value: incidents.filter((i) => i.severity === 'critical').length, color: '#ef4444' },
+    { name: 'Thấp', value: (incidents || []).filter((i) => i.severity === 'low').length, color: '#10b981' },
+    { name: 'Trung bình', value: (incidents || []).filter((i) => i.severity === 'medium').length, color: '#f59e0b' },
+    { name: 'Cao', value: (incidents || []).filter((i) => i.severity === 'high').length, color: '#f97316' },
+    { name: 'Nghiêm trọng', value: (incidents || []).filter((i) => i.severity === 'critical').length, color: '#ef4444' },
   ].filter((item) => item.value > 0)
 
   // Stats Cards
   const stats = [
     {
       label: 'Tổng chuyến',
-      value: trips.length,
+      value: (trips || []).length,
       change: '+12%',
       icon: '🚛',
       color: 'blue',
     },
     {
       label: 'Hoàn thành',
-      value: trips.filter((t) => t.status === 'completed').length,
+      value: (trips || []).filter((t) => t.status === 'completed').length,
       change: '+8%',
       icon: '✅',
       color: 'green',
     },
     {
       label: 'Sự cố',
-      value: incidents.length,
+      value: (incidents || []).length,
       change: '-5%',
       icon: '⚠️',
       color: 'red',
     },
     {
       label: 'Xe hoạt động',
-      value: vehicles.filter((v) => v.status !== 'inactive').length,
+      value: (vehicles || []).filter((v) => v.status !== 'inactive').length,
       change: '+2',
       icon: '🚗',
       color: 'purple',
@@ -331,8 +331,8 @@ export default function ReportsPage() {
               <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black/50 rounded-lg">
                 <span className="text-gray-700 dark:text-gray-300">Tỷ lệ hoàn thành</span>
                 <span className="text-2xl font-bold text-green-500">
-                  {trips.length > 0
-                    ? ((trips.filter((t) => t.status === 'completed').length / trips.length) * 100).toFixed(1)
+                  {(trips || []).length > 0
+                    ? (((trips || []).filter((t) => t.status === 'completed').length / (trips || []).length) * 100).toFixed(1)
                     : 0}
                   %
                 </span>
@@ -340,19 +340,19 @@ export default function ReportsPage() {
               <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black/50 rounded-lg">
                 <span className="text-gray-700 dark:text-gray-300">Tỷ lệ sự cố</span>
                 <span className="text-2xl font-bold text-red-500">
-                  {trips.length > 0 ? ((incidents.length / trips.length) * 100).toFixed(1) : 0}%
+                  {(trips || []).length > 0 ? (((incidents || []).length / (trips || []).length) * 100).toFixed(1) : 0}%
                 </span>
               </div>
               <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black/50 rounded-lg">
                 <span className="text-gray-700 dark:text-gray-300">Xe đang hoạt động</span>
                 <span className="text-2xl font-bold text-blue-500">
-                  {vehicles.filter((v) => v.status === 'in_use').length}/{vehicles.length}
+                  {(vehicles || []).filter((v) => v.status === 'in_use').length}/{(vehicles || []).length}
                 </span>
               </div>
               <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black/50 rounded-lg">
                 <span className="text-gray-700 dark:text-gray-300">Chuyến đang thực hiện</span>
                 <span className="text-2xl font-bold text-purple-500">
-                  {trips.filter((t) => t.status === 'in_progress').length}
+                  {(trips || []).filter((t) => t.status === 'in_progress').length}
                 </span>
               </div>
             </div>

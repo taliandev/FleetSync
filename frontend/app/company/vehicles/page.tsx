@@ -143,7 +143,7 @@ export default function VehiclesPage() {
               <span className="text-black dark:text-white font-medium">Làm mới</span>
             </button>
             <button
-              onClick={() => router.push('/manager/vehicles/create')}
+              onClick={() => router.push('/company/vehicles/create')}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />

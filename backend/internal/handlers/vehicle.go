@@ -3,17 +3,20 @@ package handlers
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
 	"slog-backend/internal/models"
+	"slog-backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type VehicleHandler struct {
-	DB *sql.DB
+	DB           *sql.DB
+	UsageService *services.UsageService
 }
 
 // GetVehicles retrieves all vehicles
@@ -192,6 +195,15 @@ func (h *VehicleHandler) CreateVehicle(c *gin.Context) {
 		return
 	}
 
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil {
+		go func() {
+			if err := h.UsageService.IncrementVehicleCount(*userCompanyID); err != nil {
+				log.Printf("Failed to increment vehicle count: %v", err)
+			}
+		}()
+	}
+
 	c.JSON(http.StatusCreated, vehicle)
 }
 
@@ -308,6 +320,15 @@ func (h *VehicleHandler) DeleteVehicle(c *gin.Context) {
 	if rowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Vehicle not found"})
 		return
+	}
+
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil && userCompanyID != nil {
+		go func() {
+			if err := h.UsageService.DecrementVehicleCount(*userCompanyID); err != nil {
+				log.Printf("Failed to decrement vehicle count: %v", err)
+			}
+		}()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Vehicle deleted successfully"})

@@ -198,7 +198,7 @@ export default function TripDetailPage() {
             </button>
           )}
           <button
-            onClick={() => router.push(`/manager/trips/${tripId}/cargo`)}
+            onClick={() => router.push(`/dispatch/trips/${tripId}/cargo`)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white font-medium transition-colors flex items-center gap-2"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -208,7 +208,7 @@ export default function TripDetailPage() {
           </button>
           {(trip.status === 'assigned' || trip.status === 'pending') && (
             <button
-              onClick={() => router.push(`/manager/trips/${tripId}/edit`)}
+              onClick={() => router.push(`/dispatch/trips/${tripId}/edit`)}
               className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-white font-medium transition-colors flex items-center gap-2"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

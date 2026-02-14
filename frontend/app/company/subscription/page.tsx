@@ -123,9 +123,17 @@ export default function CompanySubscriptionPage() {
   }
 
   const currentPlan = subscription.plan
+  const isTrial = subscription.status === 'trial'
   const daysUntilExpiry = Math.ceil(
     (new Date(subscription.end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
   )
+  
+  // Calculate days until trial ends
+  const daysUntilTrialEnd = subscription.trial_end_date
+    ? Math.ceil(
+        (new Date(subscription.trial_end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+      )
+    : 0
 
   return (
     <div className="space-y-6">
@@ -147,48 +155,94 @@ export default function CompanySubscriptionPage() {
             <h2 className="text-4xl font-bold mb-3">{currentPlan?.name || 'N/A'}</h2>
             {getStatusBadge(subscription.status)}
           </div>
-          <div className="text-right">
-            <p className="text-purple-100 text-sm mb-1">Giá</p>
-            <p className="text-3xl font-bold">
-              {formatPrice(subscription.price)}
-            </p>
-            <p className="text-sm text-purple-100">
-              /{subscription.billing_cycle === 'monthly' ? 'tháng' : 'năm'}
-            </p>
-          </div>
+          {!isTrial && (
+            <div className="text-right">
+              <p className="text-purple-100 text-sm mb-1">Giá</p>
+              <p className="text-3xl font-bold">
+                {formatPrice(subscription.price)}
+              </p>
+              <p className="text-sm text-purple-100">
+                /{subscription.billing_cycle === 'monthly' ? 'tháng' : 'năm'}
+              </p>
+            </div>
+          )}
         </div>
 
-        <div className="grid md:grid-cols-3 gap-4 pt-6 border-t border-white/20">
-          <div className="flex items-center gap-3">
-            <Calendar className="w-5 h-5 text-purple-200" />
-            <div>
-              <p className="text-xs text-purple-200">Ngày bắt đầu</p>
-              <p className="font-semibold">
-                {new Date(subscription.start_date).toLocaleDateString('vi-VN')}
-              </p>
+        {/* Trial Information */}
+        {isTrial ? (
+          <div className="grid md:grid-cols-3 gap-4 pt-6 border-t border-white/20">
+            <div className="flex items-center gap-3">
+              <Calendar className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Trial end date</p>
+                <p className="font-semibold">
+                  {new Date(subscription.trial_end_date).toLocaleDateString('vi-VN')}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Clock className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Số ngày còn lại</p>
+                <p className="font-semibold">
+                  {daysUntilTrialEnd > 0 ? `${daysUntilTrialEnd} ngày` : 'Đã hết hạn'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <CreditCard className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Giá sau khi hết trial</p>
+                <p className="font-semibold">
+                  {formatPrice(subscription.price)}/tháng
+                </p>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Calendar className="w-5 h-5 text-purple-200" />
-            <div>
-              <p className="text-xs text-purple-200">Ngày hết hạn</p>
-              <p className="font-semibold">
-                {new Date(subscription.end_date).toLocaleDateString('vi-VN')}
-              </p>
+        ) : (
+          /* Non-Trial Information */
+          <div className="grid md:grid-cols-3 gap-4 pt-6 border-t border-white/20">
+            <div className="flex items-center gap-3">
+              <Calendar className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Billing period</p>
+                <p className="font-semibold capitalize">
+                  {subscription.billing_cycle === 'monthly' ? '30 ngày' : '365 ngày'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Calendar className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Next renewal</p>
+                <p className="font-semibold">
+                  {new Date(subscription.end_date).toLocaleDateString('vi-VN')}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Clock className="w-5 h-5 text-purple-200" />
+              <div>
+                <p className="text-xs text-purple-200">Còn lại</p>
+                <p className="font-semibold">
+                  {daysUntilExpiry > 0 ? `${daysUntilExpiry} ngày` : 'Đã hết hạn'}
+                </p>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Clock className="w-5 h-5 text-purple-200" />
-            <div>
-              <p className="text-xs text-purple-200">Còn lại</p>
-              <p className="font-semibold">
-                {daysUntilExpiry > 0 ? `${daysUntilExpiry} ngày` : 'Đã hết hạn'}
-              </p>
-            </div>
-          </div>
-        </div>
+        )}
 
-        {daysUntilExpiry <= 7 && daysUntilExpiry > 0 && (
+        {/* Trial Warning */}
+        {isTrial && daysUntilTrialEnd <= 7 && daysUntilTrialEnd > 0 && (
+          <div className="mt-6 p-4 bg-yellow-500/20 border border-yellow-400/30 rounded-lg">
+            <p className="text-sm">
+              ⚠️ Gói trial của bạn sắp hết hạn trong {daysUntilTrialEnd} ngày. Vui lòng nâng cấp để tiếp tục sử dụng dịch vụ.
+            </p>
+          </div>
+        )}
+
+        {/* Non-Trial Expiry Warning */}
+        {!isTrial && daysUntilExpiry <= 7 && daysUntilExpiry > 0 && (
           <div className="mt-6 p-4 bg-yellow-500/20 border border-yellow-400/30 rounded-lg">
             <p className="text-sm">
               ⚠️ Gói của bạn sắp hết hạn trong {daysUntilExpiry} ngày. Vui lòng gia hạn để tránh gián đoạn dịch vụ.
@@ -228,10 +282,10 @@ export default function CompanySubscriptionPage() {
             <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors" />
           </div>
           <h3 className="font-semibold text-black dark:text-white mb-1">
-            Nâng cấp gói
+            Thay đổi gói
           </h3>
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Mở khóa thêm tính năng
+            Nâng cấp hoặc hạ cấp gói dịch vụ
           </p>
         </Link>
 
@@ -306,68 +360,70 @@ export default function CompanySubscriptionPage() {
         </div>
       )}
 
-      {/* Billing History */}
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-bold text-black dark:text-white">
-            Lịch sử thanh toán
-          </h3>
-          <FileText className="w-5 h-5 text-gray-400" />
-        </div>
-
-        {invoices.length === 0 ? (
-          <p className="text-center py-8 text-gray-500 dark:text-gray-400">
-            Chưa có hóa đơn nào
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {invoices.slice(0, 5).map((invoice) => (
-              <div
-                key={invoice.id}
-                className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black rounded-lg"
-              >
-                <div className="flex items-center gap-4">
-                  <div className="p-2 bg-purple-500/10 dark:bg-purple-500/20 rounded-lg">
-                    <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-black dark:text-white">
-                      {invoice.invoice_number}
-                    </p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {new Date(invoice.issue_date).toLocaleDateString('vi-VN')}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-right flex items-center gap-3">
-                  <div>
-                    <p className="font-semibold text-black dark:text-white">
-                      {formatPrice(invoice.total)}
-                    </p>
-                    <span
-                      className={`text-xs px-2 py-1 rounded ${
-                        invoice.status === 'paid'
-                          ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400'
-                          : 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400'
-                      }`}
-                    >
-                      {invoice.status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}
-                    </span>
-                  </div>
-                  {invoice.status !== 'paid' && (
-                    <Link
-                      href={`/company/subscription/payment?invoice_id=${invoice.id}`}
-                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm rounded-lg transition-colors"
-                    >
-                      Thanh toán
-                    </Link>
-                  )}
-                </div>
-              </div>
-            ))}
+      {/* Billing History - Only show for non-trial users */}
+      {!isTrial && (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-xl font-bold text-black dark:text-white">
+              Lịch sử thanh toán
+            </h3>
+            <FileText className="w-5 h-5 text-gray-400" />
           </div>
-        )}
-      </div>
+
+          {invoices.length === 0 ? (
+            <p className="text-center py-8 text-gray-500 dark:text-gray-400">
+              Chưa có hóa đơn nào
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {invoices.slice(0, 5).map((invoice) => (
+                <div
+                  key={invoice.id}
+                  className="flex items-center justify-between p-4 bg-gray-50 dark:bg-black rounded-lg"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-purple-500/10 dark:bg-purple-500/20 rounded-lg">
+                      <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-black dark:text-white">
+                        {invoice.invoice_number}
+                      </p>
+                      <p className="text-sm text-gray-600 dark:text-gray-400">
+                        {new Date(invoice.issue_date).toLocaleDateString('vi-VN')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right flex items-center gap-3">
+                    <div>
+                      <p className="font-semibold text-black dark:text-white">
+                        {formatPrice(invoice.total)}
+                      </p>
+                      <span
+                        className={`text-xs px-2 py-1 rounded ${
+                          invoice.status === 'paid'
+                            ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400'
+                            : 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400'
+                        }`}
+                      >
+                        {invoice.status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}
+                      </span>
+                    </div>
+                    {invoice.status !== 'paid' && (
+                      <Link
+                        href={`/company/subscription/payment?invoice_id=${invoice.id}`}
+                        className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm rounded-lg transition-colors"
+                      >
+                        Thanh toán
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

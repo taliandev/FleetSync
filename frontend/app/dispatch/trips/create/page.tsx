@@ -214,7 +214,7 @@ export default function CreateTripPage() {
       success(successMsg)
       
       setTimeout(() => {
-        router.push('/manager/trips')
+        router.push('/dispatch/trips')
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể tạo chuyến đi')

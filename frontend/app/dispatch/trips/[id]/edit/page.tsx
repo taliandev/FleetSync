@@ -178,7 +178,7 @@ export default function EditTripPage() {
       success('Cập nhật chuyến đi thành công')
       
       setTimeout(() => {
-        router.push(`/manager/trips/${tripId}`)
+        router.push(`/dispatch/trips/${tripId}`)
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể cập nhật chuyến đi')

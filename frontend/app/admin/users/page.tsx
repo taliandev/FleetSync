@@ -30,6 +30,7 @@ export default function UsersPage() {
     phone: '',
     role: 'driver' as 'admin' | 'manager' | 'driver' | 'company_admin' | 'dispatcher' | 'warehouse_manager',
     company_id: '',
+    warehouse_id: '',
     warehouse_ids: [] as string[],
   })
   const [searchTerm, setSearchTerm] = useState('')
@@ -80,6 +81,7 @@ export default function UsersPage() {
       phone: '', 
       role: 'driver',
       company_id: '',
+      warehouse_id: '',
       warehouse_ids: []
     })
     setShowModal(true)
@@ -94,6 +96,7 @@ export default function UsersPage() {
       phone: user.phone || '',
       role: user.role as 'admin' | 'manager' | 'driver' | 'company_admin' | 'dispatcher' | 'warehouse_manager',
       company_id: '',
+      warehouse_id: '',
       warehouse_ids: []
     })
     setShowModal(true)
@@ -101,6 +104,13 @@ export default function UsersPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Validate: Manager must have warehouse_id
+    if (!editingUser && formData.role === 'manager' && !formData.warehouse_id) {
+      showError('Manager phải được gán vào một kho')
+      return
+    }
+    
     try {
       if (editingUser) {
         await updateUser(editingUser.id, {
@@ -122,6 +132,11 @@ export default function UsersPage() {
         // Add company_id if selected
         if (formData.company_id) {
           userData.company_id = formData.company_id
+        }
+        
+        // Add warehouse_id for manager role
+        if (formData.role === 'manager' && formData.warehouse_id) {
+          userData.warehouse_id = formData.warehouse_id
         }
         
         await createUser(userData)
@@ -403,7 +418,7 @@ export default function UsersPage() {
                 </label>
                 <select
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any, warehouse_id: '' })}
                   required
                   className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -416,16 +431,16 @@ export default function UsersPage() {
                 </select>
               </div>
               
-              {/* Company selection - for company_admin role */}
-              {(formData.role === 'company_admin' || formData.role === 'dispatcher' || formData.role === 'warehouse_manager') && (
+              {/* Company selection - for company_admin, dispatcher, warehouse_manager, manager */}
+              {(formData.role === 'company_admin' || formData.role === 'dispatcher' || formData.role === 'warehouse_manager' || formData.role === 'manager') && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Công ty {formData.role === 'company_admin' && <span className="text-red-500">*</span>}
+                    Công ty {(formData.role === 'company_admin' || formData.role === 'manager') && <span className="text-red-500">*</span>}
                   </label>
                   <select
                     value={formData.company_id}
-                    onChange={(e) => setFormData({ ...formData, company_id: e.target.value })}
-                    required={formData.role === 'company_admin'}
+                    onChange={(e) => setFormData({ ...formData, company_id: e.target.value, warehouse_id: '' })}
+                    required={formData.role === 'company_admin' || formData.role === 'manager'}
                     className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="">-- Chọn công ty --</option>
@@ -442,6 +457,36 @@ export default function UsersPage() {
                   )}
                 </div>
               )}
+              
+              {/* Warehouse selection - only for manager role */}
+              {!editingUser && formData.role === 'manager' && formData.company_id && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Kho quản lý <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={formData.warehouse_id}
+                    onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
+                    required
+                    className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Chọn kho --</option>
+                    {warehouses
+                      .filter(w => w.company_id === formData.company_id)
+                      .map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.name} ({warehouse.code})
+                        </option>
+                      ))}
+                  </select>
+                  {warehouses.filter(w => w.company_id === formData.company_id).length === 0 && (
+                    <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                      Công ty này chưa có kho nào. Vui lòng tạo kho trước.
+                    </p>
+                  )}
+                </div>
+              )}
+              
               <div className="flex gap-3 pt-4">
                 <button
                   type="submit"

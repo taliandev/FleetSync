@@ -7,6 +7,7 @@ import (
 	"slog-backend/internal/auth"
 	"slog-backend/internal/handlers"
 	"slog-backend/internal/middleware"
+	"slog-backend/internal/services"
 	"slog-backend/internal/tracking"
 
 	"github.com/gin-contrib/cors"
@@ -30,20 +31,25 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 	config.AllowCredentials = true // IMPORTANT: Allow cookies
 	r.Use(cors.New(config))
 
+	// Initialize services first
+	usageService := services.NewUsageService(db)
+	
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(db)  // Use constructor with rate limiter
 	companyHandler := &handlers.CompanyHandler{DB: db}  // NEW
 	uploadHandler := &handlers.UploadHandler{UploadDir: "./uploads"}
-	tripHandler := &handlers.TripHandler{DB: db}
+	tripHandler := &handlers.TripHandler{DB: db, UsageService: usageService}
 	gpsHandler := &handlers.GPSHandler{DB: db}
 	trackingHandler := handlers.NewTrackingHandler(trackingSvc)
 	incidentHandler := &handlers.IncidentHandler{DB: db}
 	routeHandler := &handlers.RouteHandler{DB: db}
-	userHandler := &handlers.UserHandler{DB: db}
-	vehicleHandler := &handlers.VehicleHandler{DB: db}
-	driverHandler := &handlers.DriverHandler{DB: db}
+	
+	// Initialize handlers with services
+	userHandler := &handlers.UserHandler{DB: db, UsageService: usageService}
+	vehicleHandler := &handlers.VehicleHandler{DB: db, UsageService: usageService}
+	driverHandler := &handlers.DriverHandler{DB: db, UsageService: usageService}
 	fuelHandler := &handlers.FuelHandler{DB: db}
-	warehouseHandler := &handlers.WarehouseHandler{DB: db}
+	warehouseHandler := &handlers.WarehouseHandler{DB: db, UsageService: usageService}
 	warehouseZoneHandler := &handlers.WarehouseZoneHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 	settingHandler := &handlers.SettingHandler{DB: db}
@@ -257,37 +263,37 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.PUT("/users/:id", auth.RoleMiddleware("admin", "company_admin"), userHandler.UpdateUser)
 		protected.DELETE("/users/:id", auth.RoleMiddleware("admin", "company_admin"), userHandler.DeleteUser)
 
-		// Vehicles (Admin and Manager)
+		// Vehicles (Admin, Company Admin, and Manager)
 		protected.GET("/vehicles", vehicleHandler.GetVehicles)
 		protected.GET("/vehicles/:id", vehicleHandler.GetVehicle)
-		protected.POST("/vehicles", auth.RoleMiddleware("admin", "manager"), vehicleHandler.CreateVehicle)
-		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.UpdateVehicle)
-		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin", "manager"), vehicleHandler.DeleteVehicle)
+		protected.POST("/vehicles", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.CreateVehicle)
+		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.UpdateVehicle)
+		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.DeleteVehicle)
 		protected.GET("/vehicles/:id/drivers", driverHandler.GetVehicleDrivers)
-		protected.POST("/vehicles/:id/drivers", auth.RoleMiddleware("admin", "manager"), driverHandler.AssignDriverToVehicle)
-		protected.DELETE("/vehicles/:id/drivers/:driver_id", auth.RoleMiddleware("admin", "manager"), driverHandler.UnassignDriverFromVehicle)
+		protected.POST("/vehicles/:id/drivers", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.AssignDriverToVehicle)
+		protected.DELETE("/vehicles/:id/drivers/:driver_id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.UnassignDriverFromVehicle)
 
-		// Drivers (Admin and Manager)
+		// Drivers (Admin, Company Admin, and Manager)
 		protected.GET("/drivers", driverHandler.GetDrivers)
 		protected.GET("/drivers/:id", driverHandler.GetDriver)
-		protected.POST("/drivers", auth.RoleMiddleware("admin", "manager"), driverHandler.CreateDriver)
-		protected.PUT("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.UpdateDriver)
-		protected.DELETE("/drivers/:id", auth.RoleMiddleware("admin", "manager"), driverHandler.DeleteDriver)
+		protected.POST("/drivers", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.CreateDriver)
+		protected.PUT("/drivers/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.UpdateDriver)
+		protected.DELETE("/drivers/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.DeleteDriver)
 		
 		// Driver Statistics (Driver can view their own)
 		protected.GET("/drivers/me/statistics", auth.RoleMiddleware("driver"), driverHandler.GetDriverStatistics)
 
-		// Fuel Management (Admin and Manager)
+		// Fuel Management (Admin, Company Admin, and Manager)
 		protected.GET("/fuel/records", fuelHandler.GetFuelRecords)
-		protected.POST("/fuel/refuel", auth.RoleMiddleware("admin", "manager"), fuelHandler.CreateRefuel)
-		protected.DELETE("/fuel/records/:id", auth.RoleMiddleware("admin", "manager"), fuelHandler.DeleteFuelRecord)
+		protected.POST("/fuel/refuel", auth.RoleMiddleware("admin", "company_admin", "manager", "driver"), fuelHandler.CreateRefuel)
+		protected.DELETE("/fuel/records/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), fuelHandler.DeleteFuelRecord)
 		protected.GET("/fuel/statistics", fuelHandler.GetFuelStatistics)
 		protected.GET("/vehicles/:id/fuel-status", fuelHandler.GetVehicleFuelStatus)
 
 		// Fuel Invoice OCR (AI-powered invoice extraction)
 		protected.POST("/fuel-invoices/upload", auth.RoleMiddleware("driver"), invoiceOCRHandler.UploadInvoice)
 		protected.GET("/fuel-invoices/:id", invoiceOCRHandler.GetInvoice)
-		protected.PUT("/fuel-invoices/:id/verify", auth.RoleMiddleware("admin", "manager"), invoiceOCRHandler.VerifyInvoice)
+		protected.PUT("/fuel-invoices/:id/verify", auth.RoleMiddleware("admin", "company_admin", "manager"), invoiceOCRHandler.VerifyInvoice)
 		protected.GET("/fuel-invoices", invoiceOCRHandler.ListInvoices)
 
 		// ========================================
@@ -316,8 +322,8 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.GET("/products", productHandler.GetProducts)
 		protected.GET("/products/categories", productHandler.GetProductCategories)
 		protected.GET("/products/:id", productHandler.GetProduct)
-		protected.POST("/products", auth.RoleMiddleware("admin", "manager"), productHandler.CreateProduct)
-		protected.PUT("/products/:id", auth.RoleMiddleware("admin", "manager"), productHandler.UpdateProduct)
+		protected.POST("/products", auth.RoleMiddleware("admin", "company_admin", "warehouse_manager"), productHandler.CreateProduct)
+		protected.PUT("/products/:id", auth.RoleMiddleware("admin", "company_admin", "warehouse_manager"), productHandler.UpdateProduct)
 		protected.DELETE("/products/:id", auth.RoleMiddleware("admin"), productHandler.DeleteProduct)
 
 		// ========================================
@@ -361,9 +367,9 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.GET("/chat/templates", chatTemplateHandler.GetTemplates)
 		protected.GET("/chat/templates/categories", chatTemplateHandler.GetCategories)
 		protected.GET("/chat/templates/:id", chatTemplateHandler.GetTemplate)
-		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.CreateTemplate)
-		protected.PUT("/chat/templates/:id", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.UpdateTemplate)
-		protected.DELETE("/chat/templates/:id", auth.RoleMiddleware("admin", "manager"), chatTemplateHandler.DeleteTemplate)
+		protected.POST("/chat/templates", auth.RoleMiddleware("admin", "company_admin", "manager"), chatTemplateHandler.CreateTemplate)
+		protected.PUT("/chat/templates/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), chatTemplateHandler.UpdateTemplate)
+		protected.DELETE("/chat/templates/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), chatTemplateHandler.DeleteTemplate)
 		protected.POST("/chat/templates/use", chatTemplateHandler.UseTemplate)
 
 		// POD (Proof of Delivery) System
@@ -381,8 +387,8 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.GET("/reports/trip/:trip_id/data", reportsHandler.GetTripReportData)
 		protected.GET("/reports", reportsHandler.ListTripReports)
 		protected.GET("/reports/download/:filename", reportsHandler.DownloadReport)
-		protected.DELETE("/reports/:filename", auth.RoleMiddleware("admin", "manager"), reportsHandler.DeleteReport)
-		protected.POST("/reports/batch", auth.RoleMiddleware("admin", "manager"), reportsHandler.GenerateBatchReports)
+		protected.DELETE("/reports/:filename", auth.RoleMiddleware("admin", "company_admin", "manager"), reportsHandler.DeleteReport)
+		protected.POST("/reports/batch", auth.RoleMiddleware("admin", "company_admin", "manager"), reportsHandler.GenerateBatchReports)
 	}
 
 	// Health check

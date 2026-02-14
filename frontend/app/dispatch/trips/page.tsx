@@ -161,7 +161,7 @@ export default function ManagerTripsPage() {
           <p className="text-gray-500 dark:text-gray-400 mt-1">Tạo và theo dõi các chuyến vận chuyển</p>
         </div>
         <button
-          onClick={() => router.push('/manager/trips/create')}
+          onClick={() => router.push('/dispatch/trips/create')}
           className="px-6 py-3 bg-white shadow-md dark:bg-white text-black dark:text-black rounded-xl hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors flex items-center gap-2 justify-center"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -215,7 +215,7 @@ export default function ManagerTripsPage() {
           </svg>
           <p className="text-gray-500 dark:text-gray-400 text-lg">Chưa có chuyến đi nào</p>
           <button
-            onClick={() => router.push('/manager/trips/create')}
+            onClick={() => router.push('/dispatch/trips/create')}
             className="mt-4 px-6 py-2 bg-white dark:bg-white text-black dark:text-black rounded-lg hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors"
           >
             Tạo chuyến đầu tiên
@@ -255,7 +255,7 @@ export default function ManagerTripsPage() {
                   <tr
                     key={trip.id}
                     className="hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                    onClick={() => router.push(`/manager/trips/${trip.id}`)}
+                    onClick={() => router.push(`/dispatch/trips/${trip.id}`)}
                   >
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm font-semibold text-black dark:text-white">
@@ -305,7 +305,7 @@ export default function ManagerTripsPage() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation()
-                            router.push(`/manager/trips/${trip.id}`)
+                            router.push(`/dispatch/trips/${trip.id}`)
                           }}
                           className="px-3 py-1.5 text-sm font-medium text-black dark:text-white hover:text-gray-700 dark:hover:text-gray-300 transition-colors flex items-center gap-1 border border-gray-300 dark:border-white/20 rounded-lg hover:bg-gray-50 dark:hover:bg-white/5"
                           title="Xem chi tiết"
@@ -345,7 +345,7 @@ export default function ManagerTripsPage() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
-                              router.push(`/manager/trips/${trip.id}`)
+                              router.push(`/dispatch/trips/${trip.id}`)
                             }}
                             className="p-1.5 text-green-500 hover:text-green-400 transition-colors"
                             title="Theo dõi realtime"

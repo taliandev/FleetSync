@@ -52,10 +52,15 @@ func (h *SubscriptionExtendedHandler) UpgradeSubscription(c *gin.Context) {
 	}
 
 	// Get user ID from context
-	userID, _ := uuid.Parse(c.GetString("userID"))
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
 
 	// Update subscription using service
-	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userID, req.Reason)
+	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userUUID, req.Reason)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -92,10 +97,16 @@ func (h *SubscriptionExtendedHandler) DowngradeSubscription(c *gin.Context) {
 		return
 	}
 
-	userID, _ := uuid.Parse(c.GetString("userID"))
+	// Get user ID from context
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
 
 	// Use same UpdateSubscription method (it handles both upgrade and downgrade)
-	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userID, req.Reason)
+	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userUUID, req.Reason)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -126,10 +137,16 @@ func (h *SubscriptionExtendedHandler) ChangeSubscriptionStatus(c *gin.Context) {
 		return
 	}
 
-	userID, _ := uuid.Parse(c.GetString("userID"))
+	// Get user ID from context
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
 
 	// Change status using service (with state machine validation)
-	err = h.SubscriptionService.ChangeStatus(subUUID, req.NewStatus, req.Reason, userID)
+	err = h.SubscriptionService.ChangeStatus(subUUID, req.NewStatus, req.Reason, userUUID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

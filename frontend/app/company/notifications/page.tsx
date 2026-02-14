@@ -148,8 +148,8 @@ export default function NotificationsPage() {
                   if (notif.data) {
                     try {
                       const data = typeof notif.data === 'string' ? JSON.parse(notif.data) : notif.data
-                      if (data.trip_id) router.push(`/manager/trips/${data.trip_id}`)
-                      else if (data.incident_id) router.push(`/manager/incidents`)
+                      if (data.trip_id) router.push(`/company/trips/${data.trip_id}`)
+                      else if (data.incident_id) router.push(`/company/incidents`)
                     } catch (e) {
                       console.error('Failed to parse notification data:', e)
                     }

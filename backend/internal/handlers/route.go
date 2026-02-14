@@ -19,6 +19,14 @@ type RouteHandler struct {
 
 // GetRoutes retrieves all routes with optional filters
 func (h *RouteHandler) GetRoutes(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	status := c.Query("status")
 	routeType := c.Query("route_type")
 
@@ -36,6 +44,13 @@ func (h *RouteHandler) GetRoutes(c *gin.Context) {
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND r.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if status != "" {
 		query += fmt.Sprintf(" AND r.status = $%d", argPos)
@@ -211,9 +226,40 @@ func (h *RouteHandler) CreateRoute(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	createdBy := userID.(uuid.UUID)
 
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	var req models.CreateRouteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Verify warehouses belong to the same company
+	var originCompanyID, destCompanyID uuid.UUID
+	err := h.DB.QueryRow("SELECT company_id FROM warehouses WHERE id = $1", req.OriginWarehouseID).Scan(&originCompanyID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Kho xuất phát không tồn tại"})
+		return
+	}
+	err = h.DB.QueryRow("SELECT company_id FROM warehouses WHERE id = $1", req.DestinationWarehouseID).Scan(&destCompanyID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Kho đích không tồn tại"})
+		return
+	}
+
+	if originCompanyID != *userCompanyID || destCompanyID != *userCompanyID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Kho không thuộc công ty của bạn"})
 		return
 	}
 
@@ -229,9 +275,9 @@ func (h *RouteHandler) CreateRoute(c *gin.Context) {
 
 	routeID := uuid.New()
 	query := `
-		INSERT INTO routes (id, route_code, name, origin_warehouse_id, destination_warehouse_id,
+		INSERT INTO routes (id, route_code, company_id, name, origin_warehouse_id, destination_warehouse_id,
 		                   waypoints, estimated_time, distance, status, route_type, notes, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, )
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING id, route_code, created_at
 	`
 
@@ -239,7 +285,7 @@ func (h *RouteHandler) CreateRoute(c *gin.Context) {
 	var createdCode string
 	var createdAt time.Time
 	err = h.DB.QueryRow(query,
-		routeID, routeCode, req.Name, req.OriginWarehouseID, req.DestinationWarehouseID,
+		routeID, routeCode, *userCompanyID, req.Name, req.OriginWarehouseID, req.DestinationWarehouseID,
 		waypointsJSON, req.EstimatedTime, req.Distance, "active", req.RouteType, req.Notes, createdBy,
 	).Scan(&createdID, &createdCode, &createdAt)
 

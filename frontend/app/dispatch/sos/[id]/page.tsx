@@ -369,7 +369,7 @@ export default function SOSDetailPage() {
             <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 shadow-sm">
               <h2 className="text-xl font-bold text-black dark:text-white mb-4">Related</h2>
               <Link
-                href={`/manager/trips/${sos.trip_id}`}
+                href={`/dispatch/trips/${sos.trip_id}`}
                 className="block px-4 py-3 bg-gray-100 dark:bg-gray-800 text-black dark:text-white rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-center font-medium transition-colors"
               >
                 🚛 View Trip

@@ -60,7 +60,7 @@ export default function CreateDriverPage() {
 
       await createDriver(driverData)
       success('Tạo tài xế thành công!')
-      setTimeout(() => router.push('/manager/drivers'), 1500)
+      setTimeout(() => router.push('/company/drivers'), 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể tạo tài xế')
       setLoading(false)

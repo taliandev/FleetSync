@@ -8,6 +8,7 @@ import (
 
 	"slog-backend/internal/auth"
 	"slog-backend/internal/services"
+	"slog-backend/internal/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -47,6 +48,15 @@ func (h *SignupHandler) SignupTrial(c *gin.Context) {
 	// Default to starter plan if not specified
 	if req.PlanCode == "" {
 		req.PlanCode = "starter"
+	}
+
+	// Normalize email (lowercase, trim) for consistent storage
+	req.Email = utils.NormalizeEmail(req.Email)
+
+	// Validate email format
+	if !utils.ValidateEmail(req.Email) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid email format"})
+		return
 	}
 
 	// Log request

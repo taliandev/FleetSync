@@ -128,16 +128,54 @@ func (h *CompanyUsageHandler) GetUsageWithQuota(c *gin.Context) {
 		return
 	}
 
-	// Get current usage
-	now := time.Now()
-	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-	periodEnd := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	// Get current usage from company_usage table (faster)
+	// First, try to get from company_usage table
+	var usage models.CompanyUsage
+	var usageFound bool
 	
-	usage := h.calculateCurrentUsage(companyUUID, periodStart, periodEnd)
+	// Get subscription period
+	var periodStart, periodEnd time.Time
+	err = h.DB.QueryRow(`
+		SELECT start_date, end_date
+		FROM company_subscriptions
+		WHERE company_id = $1 AND status IN ('trial', 'active')
+		ORDER BY created_at DESC LIMIT 1
+	`, companyUUID).Scan(&periodStart, &periodEnd)
+	
+	if err == nil {
+		// Try to get usage from company_usage table
+		err = h.DB.QueryRow(`
+			SELECT trips_count, drivers_count, vehicles_count, warehouses_count, users_count, storage_used_gb
+			FROM company_usage
+			WHERE company_id = $1 AND period_start = $2
+		`, companyUUID, periodStart.Format("2006-01-02")).Scan(
+			&usage.TripsCount, &usage.DriversCount, &usage.VehiclesCount,
+			&usage.WarehousesCount, &usage.UsersCount, &usage.StorageUsedGB,
+		)
+		
+		if err == nil {
+			usageFound = true
+		}
+	}
+	
+	// Fallback: Calculate if not found in company_usage
+	if !usageFound {
+		now := time.Now()
+		periodStartStr := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+		periodEndStr := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+		usage = h.calculateCurrentUsage(companyUUID, periodStartStr, periodEndStr)
+	}
 
 	// Calculate percentages
 	response := gin.H{
-		"usage": usage,
+		"usage": gin.H{
+			"trips_this_month":    usage.TripsCount,
+			"total_drivers":       usage.DriversCount,
+			"total_vehicles":      usage.VehiclesCount,
+			"total_warehouses":    usage.WarehousesCount,
+			"total_users":         usage.UsersCount,
+			"storage_used_gb":     usage.StorageUsedGB,
+		},
 		"quota": gin.H{
 			"max_trips_per_month": plan.MaxTripsPerMonth,
 			"max_drivers":         plan.MaxDrivers,

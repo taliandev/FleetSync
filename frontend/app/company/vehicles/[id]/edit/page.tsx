@@ -62,7 +62,7 @@ export default function EditVehiclePage() {
         payload_capacity: parseFloat(formData.payload_capacity),
       })
       success('Cập nhật xe thành công!')
-      setTimeout(() => router.push(`/manager/vehicles/${vehicleId}`), 1500)
+      setTimeout(() => router.push(`/company/vehicles/${vehicleId}`), 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể cập nhật xe')
       setUpdating(false)

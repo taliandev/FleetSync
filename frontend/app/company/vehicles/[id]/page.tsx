@@ -79,7 +79,7 @@ export default function VehicleDetailPage() {
     try {
       await deleteVehicle(vehicleId)
       success('Đã xóa xe thành công')
-      setTimeout(() => router.push('/manager/vehicles'), 1500)
+      setTimeout(() => router.push('/company/vehicles'), 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể xóa xe')
       setDeleting(false)

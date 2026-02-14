@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getUsers, createUser, updateUser, deleteUser } from '@/lib/api'
+import { getUsers, createUser, updateUser, deleteUser, getWarehouses } from '@/lib/api'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
 
@@ -18,6 +18,7 @@ interface User {
 export default function CompanyUsersPage() {
   const { toasts, removeToast, success, error: showError } = useToast()
   const [users, setUsers] = useState<User[]>([])
+  const [warehouses, setWarehouses] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
@@ -27,12 +28,14 @@ export default function CompanyUsersPage() {
     full_name: '',
     phone: '',
     role: 'driver' as 'manager' | 'driver' | 'dispatcher' | 'warehouse_manager',
+    warehouse_id: '',
   })
   const [searchTerm, setSearchTerm] = useState('')
   const [filterRole, setFilterRole] = useState<string>('all')
 
   useEffect(() => {
     loadUsers()
+    loadWarehouses()
   }, [])
 
   const loadUsers = async () => {
@@ -47,6 +50,15 @@ export default function CompanyUsersPage() {
     }
   }
 
+  const loadWarehouses = async () => {
+    try {
+      const data = await getWarehouses({ status: 'active' })
+      setWarehouses(data || [])
+    } catch (error) {
+      console.error('Failed to load warehouses:', error)
+    }
+  }
+
   const handleCreate = () => {
     setEditingUser(null)
     setFormData({ 
@@ -55,6 +67,7 @@ export default function CompanyUsersPage() {
       full_name: '', 
       phone: '', 
       role: 'driver',
+      warehouse_id: '',
     })
     setShowModal(true)
   }
@@ -67,22 +80,50 @@ export default function CompanyUsersPage() {
       full_name: user.full_name,
       phone: user.phone || '',
       role: user.role as 'manager' | 'driver' | 'dispatcher' | 'warehouse_manager',
+      warehouse_id: (user as any).warehouse_id || '',
     })
     setShowModal(true)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Validate: Manager must have warehouse_id
+    if (!editingUser && formData.role === 'manager' && !formData.warehouse_id) {
+      showError('Manager phải được gán vào một kho')
+      return
+    }
+    
     try {
       if (editingUser) {
-        await updateUser(editingUser.id, {
+        const updateData: any = {
           full_name: formData.full_name,
           phone: formData.phone,
           role: formData.role,
-        })
+        }
+        
+        // Add warehouse_id for manager role (can update or clear)
+        if (formData.role === 'manager') {
+          updateData.warehouse_id = formData.warehouse_id || ''
+        }
+        
+        await updateUser(editingUser.id, updateData)
         success('Cập nhật người dùng thành công')
       } else {
-        await createUser(formData)
+        const userData: any = {
+          email: formData.email,
+          password: formData.password,
+          full_name: formData.full_name,
+          phone: formData.phone,
+          role: formData.role,
+        }
+        
+        // Add warehouse_id for manager role
+        if (formData.role === 'manager' && formData.warehouse_id) {
+          userData.warehouse_id = formData.warehouse_id
+        }
+        
+        await createUser(userData)
         success('Tạo người dùng mới thành công')
       }
       setShowModal(false)
@@ -353,7 +394,7 @@ export default function CompanyUsersPage() {
                 </label>
                 <select
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any, warehouse_id: '' })}
                   required
                   className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -363,6 +404,39 @@ export default function CompanyUsersPage() {
                   <option value="manager">Manager</option>
                 </select>
               </div>
+              
+              {/* Warehouse selection - only for manager role */}
+              {formData.role === 'warehouse_manager' && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Kho quản lý {!editingUser && <span className="text-red-500">*</span>}
+                  </label>
+                  <select
+                    value={formData.warehouse_id}
+                    onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
+                    required={!editingUser}
+                    className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- {editingUser ? 'Không gán kho' : 'Chọn kho'} --</option>
+                    {warehouses.map((warehouse) => (
+                      <option key={warehouse.id} value={warehouse.id}>
+                        {warehouse.name} ({warehouse.code})
+                      </option>
+                    ))}
+                  </select>
+                  {warehouses.length === 0 && (
+                    <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                      Chưa có kho nào. Vui lòng tạo kho trước.
+                    </p>
+                  )}
+                  {editingUser && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                      Chọn "Không gán kho" để xóa gán kho hiện tại
+                    </p>
+                  )}
+                </div>
+              )}
+              
               <div className="flex gap-3 pt-4">
                 <button
                   type="submit"

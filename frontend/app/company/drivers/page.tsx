@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import { getDrivers } from '@/lib/api'
 import UserAvatar from '@/components/UserAvatar'
 import { Users, UserCheck, UserX, Coffee, Search, Filter, RefreshCw, Eye, Mail, Phone, CreditCard, Truck, Grid3x3, List, ChevronLeft, ChevronRight } from 'lucide-react'
-import DriverGridView from '@/components/manager/drivers/DriverGridView'
-import DriverTableView from '@/components/manager/drivers/DriverTableView'
+import DriverGridView from '@/components//manager/drivers/DriverGridView'
+import DriverTableView from '@/components//manager/drivers/DriverTableView'
 
 interface Driver {
   id: string

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"slog-backend/internal/models"
+	"slog-backend/internal/services"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/gin-gonic/gin"
@@ -16,7 +17,8 @@ import (
 )
 
 type TripHandler struct {
-	DB *sql.DB
+	DB           *sql.DB
+	UsageService *services.UsageService
 }
 
 // TripResponse represents the API response for a trip with nested objects
@@ -65,6 +67,14 @@ func (h *TripHandler) GetTrips(c *gin.Context) {
 	}
 	userIDUUID := userID.(uuid.UUID)
 
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	// Query params
 	status := c.Query("status")
 	driverIDStr := c.Query("driver_id")
@@ -88,6 +98,11 @@ func (h *TripHandler) GetTrips(c *gin.Context) {
 		LeftJoin("warehouses dw ON t.destination_warehouse_id = dw.id").
 		OrderBy("t.created_at DESC").
 		Limit(100)
+
+	// Company isolation filter - direct company_id check (no JOIN needed after migration)
+	if userCompanyID != nil {
+		qb = qb.Where(squirrel.Eq{"t.company_id": *userCompanyID})
+	}
 
 	// Role-based filter
 	switch userRole {
@@ -412,6 +427,19 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	managerID := userID.(uuid.UUID)
 
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	var req models.CreateTripRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -565,11 +593,11 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	// Create trip with pending_acceptance status
 	tripID := uuid.New()
 	query := `
-		INSERT INTO trips (id, trip_code, vehicle_id, driver_id, manager_id,
+		INSERT INTO trips (id, trip_code, company_id, vehicle_id, driver_id, manager_id,
 		                  origin_warehouse_id, destination_warehouse_id, route_id, status,
 		                  scheduled_start_time, scheduled_end_time, 
 		                  estimated_distance, estimated_duration, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		RETURNING id, trip_code, created_at
 	`
 
@@ -577,7 +605,7 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	var createdCode string
 	var createdAt time.Time
 	err = tx.QueryRow(query,
-		tripID, tripCode, req.VehicleID, req.DriverID, managerID,
+		tripID, tripCode, *userCompanyID, req.VehicleID, req.DriverID, managerID,
 		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "pending_acceptance",
 		scheduledStart, scheduledEnd, estimatedDistance, estimatedDuration, req.Notes,
 	).Scan(&createdID, &createdCode, &createdAt)
@@ -743,6 +771,15 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 		response["cargo_count"] = cargoCount
 		response["total_weight"] = totalWeight
 		response["total_volume"] = totalVolume
+	}
+
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil {
+		go func() {
+			if err := h.UsageService.IncrementTripCount(*userCompanyID); err != nil {
+				log.Printf("Failed to increment trip count: %v", err)
+			}
+		}()
 	}
 
 	c.JSON(http.StatusCreated, response)

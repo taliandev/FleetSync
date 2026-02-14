@@ -18,11 +18,37 @@ type InventoryHandler struct {
 
 // GetInventoryByWarehouse retrieves inventory for a specific warehouse
 func (h *InventoryHandler) GetInventoryByWarehouse(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	warehouseID := c.Param("id")
 	warehouseUUID, err := uuid.Parse(warehouseID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID kho không hợp lệ"})
 		return
+	}
+
+	// Verify warehouse belongs to company
+	if userCompanyID != nil {
+		var warehouseCompanyID uuid.UUID
+		err := h.DB.QueryRow("SELECT company_id FROM warehouses WHERE id = $1", warehouseUUID).Scan(&warehouseCompanyID)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Kho không tồn tại"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+			return
+		}
+		if warehouseCompanyID != *userCompanyID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Kho không thuộc công ty của bạn"})
+			return
+		}
 	}
 
 	lowStock := c.Query("low_stock") == "true"
@@ -79,10 +105,39 @@ func (h *InventoryHandler) GetInventoryByWarehouse(c *gin.Context) {
 
 // AddInventoryItem adds a new product to warehouse inventory
 func (h *InventoryHandler) AddInventoryItem(c *gin.Context) {
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	warehouseID := c.Param("id")
 	warehouseUUID, err := uuid.Parse(warehouseID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID kho không hợp lệ"})
+		return
+	}
+
+	// Verify warehouse belongs to company
+	var warehouseCompanyID uuid.UUID
+	err = h.DB.QueryRow("SELECT company_id FROM warehouses WHERE id = $1", warehouseUUID).Scan(&warehouseCompanyID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Kho không tồn tại"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
+		return
+	}
+	if warehouseCompanyID != *userCompanyID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Kho không thuộc công ty của bạn"})
 		return
 	}
 
@@ -99,9 +154,13 @@ func (h *InventoryHandler) AddInventoryItem(c *gin.Context) {
 		return
 	}
 
-	// Validate product exists
+	// Validate product exists and belongs to company (or is shared)
 	var productName string
-	err = h.DB.QueryRow("SELECT name FROM products WHERE id = $1 AND status = 'active'", req.ProductID).Scan(&productName)
+	err = h.DB.QueryRow(`
+		SELECT name FROM products 
+		WHERE id = $1 AND status = 'active' 
+		AND (company_id = $2 OR company_id IS NULL)
+	`, req.ProductID, *userCompanyID).Scan(&productName)
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Sản phẩm không tồn tại hoặc không hoạt động"})
 		return
@@ -136,13 +195,13 @@ func (h *InventoryHandler) AddInventoryItem(c *gin.Context) {
 	}
 	defer tx.Rollback()
 
-	// Insert new inventory item
+	// Insert new inventory item with company_id
 	inventoryID := uuid.New()
 	_, err = tx.Exec(`
 		INSERT INTO inventory_items (
-			id, warehouse_id, product_id, quantity, reserved_quantity, location
-		) VALUES ($1, $2, $3, $4, 0, $5)
-	`, inventoryID, warehouseUUID, req.ProductID, req.Quantity, req.Location)
+			id, company_id, warehouse_id, product_id, quantity, reserved_quantity, location
+		) VALUES ($1, $2, $3, $4, $5, 0, $6)
+	`, inventoryID, *userCompanyID, warehouseUUID, req.ProductID, req.Quantity, req.Location)
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể thêm sản phẩm vào kho"})

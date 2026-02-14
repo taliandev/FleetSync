@@ -89,7 +89,7 @@ export default function EditWarehousePage() {
       await updateWarehouse(warehouseId, updateData)
       success('Cập nhật kho thành công!')
       setTimeout(() => {
-        router.push(`/manager/warehouses/${warehouseId}`)
+        router.push(`/company/warehouses/${warehouseId}`)
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể cập nhật kho')

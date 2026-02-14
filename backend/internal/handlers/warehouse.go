@@ -3,17 +3,20 @@ package handlers
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
 	"slog-backend/internal/models"
+	"slog-backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type WarehouseHandler struct {
-	DB *sql.DB
+	DB           *sql.DB
+	UsageService *services.UsageService
 }
 
 // GetWarehouses retrieves all warehouses
@@ -186,6 +189,15 @@ func (h *WarehouseHandler) CreateWarehouse(c *gin.Context) {
 		return
 	}
 
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil {
+		go func() {
+			if err := h.UsageService.IncrementWarehouseCount(*userCompanyID); err != nil {
+				log.Printf("Failed to increment warehouse count: %v", err)
+			}
+		}()
+	}
+
 	c.JSON(http.StatusCreated, warehouse)
 }
 
@@ -308,9 +320,58 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 	}
 
 	if req.ManagerID != nil {
+		// Verify manager exists, has correct role, and belongs to same company
+		var managerRole string
+		var managerCompanyID *uuid.UUID
+		var existingWarehouseID *uuid.UUID
+		checkQuery := `
+			SELECT role, company_id, warehouse_id 
+			FROM users 
+			WHERE id = $1
+		`
+		err := h.DB.QueryRow(checkQuery, req.ManagerID).Scan(&managerRole, &managerCompanyID, &existingWarehouseID)
+		
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Manager not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error checking manager"})
+			return
+		}
+		
+		// Verify manager has correct role
+		if managerRole != "manager" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "User is not a manager"})
+			return
+		}
+		
+		// Verify manager belongs to same company
+		if userCompanyID != nil && managerCompanyID != nil && *userCompanyID != *managerCompanyID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Manager does not belong to your company"})
+			return
+		}
+		
+		// Check if manager is already assigned to another warehouse
+		if existingWarehouseID != nil && *existingWarehouseID != warehouseUUID {
+			c.JSON(http.StatusConflict, gin.H{"error": "Manager is already assigned to another warehouse"})
+			return
+		}
+		
+		// Start transaction to update both tables
+		tx, txErr := h.DB.Begin()
+		if txErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start transaction"})
+			return
+		}
+		defer tx.Rollback()
+		
+		// Update warehouse.manager_id
 		updates = append(updates, fmt.Sprintf("manager_id = $%d", argPos))
 		args = append(args, *req.ManagerID)
 		argPos++
+		
+		// We'll also update user.warehouse_id after the warehouse update
 	}
 
 	if len(updates) == 0 {
@@ -320,26 +381,79 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 
 	updates = append(updates, "updated_at = CURRENT_TIMESTAMP")
 
-	query := "UPDATE warehouses SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
-	args = append(args, warehouseUUID)
-	argPos++
+	// Check if we're updating manager_id (need transaction)
+	needsTransaction := req.ManagerID != nil
+	
+	if needsTransaction {
+		// Use transaction
+		tx, txErr := h.DB.Begin()
+		if txErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start transaction"})
+			return
+		}
+		defer tx.Rollback()
+		
+		// Update warehouse
+		query := "UPDATE warehouses SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
+		args = append(args, warehouseUUID)
+		argPos++
 
-	// Add company isolation filter
-	if userCompanyID != nil {
-		query += fmt.Sprintf(" AND company_id = $%d", argPos)
-		args = append(args, *userCompanyID)
-	}
+		if userCompanyID != nil {
+			query += fmt.Sprintf(" AND company_id = $%d", argPos)
+			args = append(args, *userCompanyID)
+		}
 
-	result, err := h.DB.Exec(query, args...)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update warehouse"})
-		return
-	}
+		result, err := tx.Exec(query, args...)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update warehouse"})
+			return
+		}
 
-	rowsAffected, _ := result.RowsAffected()
-	if rowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Warehouse not found"})
-		return
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Warehouse not found"})
+			return
+		}
+		
+		// Update user.warehouse_id
+		updateUserQuery := `
+			UPDATE users 
+			SET warehouse_id = $1, updated_at = CURRENT_TIMESTAMP 
+			WHERE id = $2
+		`
+		_, err = tx.Exec(updateUserQuery, warehouseUUID, req.ManagerID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update manager's warehouse assignment"})
+			return
+		}
+		
+		// Commit transaction
+		if err = tx.Commit(); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})
+			return
+		}
+	} else {
+		// No transaction needed
+		query := "UPDATE warehouses SET " + strings.Join(updates, ", ") + fmt.Sprintf(" WHERE id = $%d", argPos)
+		args = append(args, warehouseUUID)
+		argPos++
+
+		if userCompanyID != nil {
+			query += fmt.Sprintf(" AND company_id = $%d", argPos)
+			args = append(args, *userCompanyID)
+		}
+
+		result, err := h.DB.Exec(query, args...)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update warehouse"})
+			return
+		}
+
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Warehouse not found"})
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Warehouse updated successfully"})
@@ -381,6 +495,15 @@ func (h *WarehouseHandler) DeleteWarehouse(c *gin.Context) {
 	if rowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Warehouse not found"})
 		return
+	}
+
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil && userCompanyID != nil {
+		go func() {
+			if err := h.UsageService.DecrementWarehouseCount(*userCompanyID); err != nil {
+				log.Printf("Failed to decrement warehouse count: %v", err)
+			}
+		}()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Warehouse deleted successfully"})

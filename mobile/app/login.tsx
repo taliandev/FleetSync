@@ -7,6 +7,7 @@ import {
 	View,
 	ActivityIndicator,
 	ScrollView,
+	Image,
 } from 'react-native';
 import { router } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
@@ -67,30 +68,18 @@ export default function LoginScreen() {
 						}
 						style={styles.headerGradient}
 					>
-						<View
-							style={[
-								styles.logo,
-								{
-									backgroundColor: isDark ? '#FFFFFF' : '#000000',
-								},
-							]}
-						>
-							<ThemedText
-								style={[
-									styles.logoText,
-									{ color: isDark ? '#000000' : '#FFFFFF' },
-								]}
-							>
-								S
-							</ThemedText>
-						</View>
+						<Image
+							source={require('@/assets/images/logo.jpeg')}
+							style={styles.logoImage}
+							resizeMode="contain"
+						/>
 						<ThemedText
 							style={[
 								styles.title,
 								{ color: isDark ? '#FFFFFF' : '#000000' },
 							]}
 						>
-							SLog Driver
+							FleetSync Driver
 						</ThemedText>
 						<ThemedText
 							style={[
@@ -227,7 +216,7 @@ export default function LoginScreen() {
 							{ color: isDark ? '#666666' : '#999999' },
 						]}
 					>
-						© 2024 SLog Fleet Management
+						© 2024 FleetSync - Fleet Management System
 					</ThemedText>
 				</View>
 			</ScrollView>
@@ -252,6 +241,12 @@ const styles = StyleSheet.create({
 		paddingTop: 60,
 		borderBottomLeftRadius: 40,
 		borderBottomRightRadius: 40,
+	},
+	logoImage: {
+		width: 120,
+		height: 120,
+		marginBottom: 20,
+		borderRadius: 20,
 	},
 	logo: {
 		width: 80,

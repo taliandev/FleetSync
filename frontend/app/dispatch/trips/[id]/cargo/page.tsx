@@ -125,11 +125,11 @@ export default function TripCargoPage() {
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-2 text-sm text-gray-400 mb-2">
-          <button onClick={() => router.push('/manager/trips')} className="hover:text-white">
+          <button onClick={() => router.push('/dispatch/trips')} className="hover:text-white">
             Chuyến đi
           </button>
           <span>/</span>
-          <button onClick={() => router.push(`/manager/trips/${tripId}`)} className="hover:text-white">
+          <button onClick={() => router.push(`/dispatch/trips/${tripId}`)} className="hover:text-white">
             {trip?.trip_code}
           </button>
           <span>/</span>

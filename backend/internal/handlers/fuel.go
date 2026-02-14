@@ -18,9 +18,34 @@ type FuelHandler struct {
 
 // CreateRefuel creates a new refuel record
 func (h *FuelHandler) CreateRefuel(c *gin.Context) {
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	var req models.CreateRefuelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Verify vehicle belongs to company
+	var vehicleCompanyID uuid.UUID
+	err := h.DB.QueryRow("SELECT company_id FROM vehicles WHERE id = $1", req.VehicleID).Scan(&vehicleCompanyID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Xe không tồn tại"})
+		return
+	}
+	if vehicleCompanyID != *userCompanyID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Xe không thuộc công ty của bạn"})
 		return
 	}
 
@@ -48,20 +73,20 @@ func (h *FuelHandler) CreateRefuel(c *gin.Context) {
 	}
 	defer tx.Rollback()
 
-	// Insert fuel record
+	// Insert fuel record with company_id
 	query := `
 		INSERT INTO fuel_records (
-			vehicle_id, driver_id, trip_id, record_type,
+			company_id, vehicle_id, driver_id, trip_id, record_type,
 			fuel_amount, fuel_cost, price_per_liter,
 			station_name, station_location, receipt_url,
 			odometer_reading, notes, recorded_at
-		) VALUES ($1, $2, $3, 'refuel', $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		) VALUES ($1, $2, $3, $4, 'refuel', $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING id, created_at
 	`
 
 	var fuelRecord models.FuelRecord
 	err = tx.QueryRow(query,
-		req.VehicleID, req.DriverID, req.TripID,
+		*userCompanyID, req.VehicleID, req.DriverID, req.TripID,
 		req.FuelAmount, req.FuelCost, pricePerLiter,
 		req.StationName, req.StationLocation, req.ReceiptURL,
 		req.OdometerReading, req.Notes, recordedAt,
@@ -145,6 +170,14 @@ func (h *FuelHandler) CreateRefuel(c *gin.Context) {
 
 // GetFuelRecords retrieves fuel records with filters
 func (h *FuelHandler) GetFuelRecords(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	vehicleID := c.Query("vehicle_id")
 	driverID := c.Query("driver_id")
 	recordType := c.Query("record_type")
@@ -168,6 +201,13 @@ func (h *FuelHandler) GetFuelRecords(c *gin.Context) {
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND fr.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if vehicleID != "" {
 		query += fmt.Sprintf(" AND fr.vehicle_id = $%d", argPos)

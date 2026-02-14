@@ -3,11 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"slog-backend/internal/models"
+	"slog-backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -15,7 +17,8 @@ import (
 )
 
 type DriverHandler struct {
-	DB *sql.DB
+	DB           *sql.DB
+	UsageService *services.UsageService
 }
 
 // GetDrivers retrieves all drivers with optional filters
@@ -235,6 +238,15 @@ func (h *DriverHandler) CreateDriver(c *gin.Context) {
 		return
 	}
 
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil {
+		go func() {
+			if err := h.UsageService.IncrementDriverCount(*userCompanyID); err != nil {
+				log.Printf("Failed to increment driver count: %v", err)
+			}
+		}()
+	}
+
 	c.JSON(http.StatusCreated, driver)
 }
 
@@ -446,6 +458,15 @@ func (h *DriverHandler) DeleteDriver(c *gin.Context) {
 	if rowsAffected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Driver not found"})
 		return
+	}
+
+	// Update usage tracking (non-blocking)
+	if h.UsageService != nil && userCompanyID != nil {
+		go func() {
+			if err := h.UsageService.DecrementDriverCount(*userCompanyID); err != nil {
+				log.Printf("Failed to decrement driver count: %v", err)
+			}
+		}()
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Driver deleted successfully"})

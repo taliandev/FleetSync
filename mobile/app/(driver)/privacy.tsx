@@ -84,7 +84,7 @@ export default function PrivacyScreen() {
 					<ThemedText style={styles.sectionTitle}>7. Liên hệ</ThemedText>
 					<ThemedText style={styles.text}>
 						Nếu bạn có câu hỏi về chính sách bảo mật:{'\n\n'}
-						Email: privacy@slog.com{'\n'}
+						Email: privacy@fleetsync.com{'\n'}
 						Hotline: 1900 xxxx{'\n'}
 						Địa chỉ: [Địa chỉ công ty]
 					</ThemedText>

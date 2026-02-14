@@ -91,16 +91,34 @@ func (s *SubscriptionService) UpdateSubscription(subID, newPlanID uuid.UUID, use
 	}
 
 	// 5. Update subscription (NOT create new)
+	// If upgrading/downgrading from trial, change status to active
+	newStatus := currentSub.Status
+	if currentSub.Status == "trial" {
+		newStatus = "active"
+	}
+	
 	_, err = tx.Exec(`
 		UPDATE company_subscriptions
-		SET plan_id = $1, price = $2, currency = $3, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $4
-	`, newPlanID, newPrice, newPlan.Currency, subID)
+		SET plan_id = $1, price = $2, currency = $3, status = $4, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $5
+	`, newPlanID, newPrice, newPlan.Currency, newStatus, subID)
 	if err != nil {
 		return fmt.Errorf("failed to update subscription: %w", err)
 	}
 
-	// 6. Log to subscription_changes
+	// 6. Log status change if status changed from trial to active
+	if currentSub.Status == "trial" && newStatus == "active" {
+		_, err = tx.Exec(`
+			INSERT INTO subscription_status_history 
+			(subscription_id, from_status, to_status, reason, changed_by)
+			VALUES ($1, $2, $3, $4, $5)
+		`, subID, "trial", "active", "Upgraded/Downgraded from trial", userID)
+		if err != nil {
+			return fmt.Errorf("failed to log status change: %w", err)
+		}
+	}
+
+	// 7. Log to subscription_changes
 	changeType := "upgrade"
 	if newPrice < currentSub.Price {
 		changeType = "downgrade"
@@ -117,7 +135,7 @@ func (s *SubscriptionService) UpdateSubscription(subID, newPlanID uuid.UUID, use
 		return fmt.Errorf("failed to log subscription change: %w", err)
 	}
 
-	// 7. Generate invoice for proration if needed
+	// 8. Generate invoice for proration if needed
 	if prorationAmount > 0 {
 		invoiceService := NewInvoiceService(s.DB)
 		_, err = invoiceService.AutoGenerateInvoice(tx, subID, "upgrade", prorationAmount)

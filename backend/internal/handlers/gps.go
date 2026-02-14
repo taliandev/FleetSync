@@ -15,6 +15,19 @@ type GPSHandler struct {
 }
 
 func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	var req models.CreateGPSLocationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -24,14 +37,21 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	userIDUUID := userID.(uuid.UUID)
 
-	var tripDriverID uuid.UUID
-	err := h.DB.QueryRow("SELECT driver_id FROM trips WHERE id = $1", req.TripID).Scan(&tripDriverID)
+	// Verify trip exists and belongs to company
+	var tripDriverID, tripCompanyID uuid.UUID
+	err := h.DB.QueryRow("SELECT driver_id, company_id FROM trips WHERE id = $1", req.TripID).Scan(&tripDriverID, &tripCompanyID)
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
 		return
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+		return
+	}
+
+	// Verify trip belongs to user's company
+	if tripCompanyID != *userCompanyID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Trip không thuộc công ty của bạn"})
 		return
 	}
 
@@ -42,15 +62,15 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 	}
 
 	query := `
-		INSERT INTO gps_locations (trip_id, latitude, longitude, speed, heading, accuracy)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO gps_locations (company_id, trip_id, latitude, longitude, speed, heading, accuracy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, recorded_at
 	`
 
 	var locationID uuid.UUID
 	var recordedAt string
 	err = h.DB.QueryRow(query,
-		req.TripID, req.Latitude, req.Longitude, req.Speed, req.Heading, req.Accuracy,
+		*userCompanyID, req.TripID, req.Latitude, req.Longitude, req.Speed, req.Heading, req.Accuracy,
 	).Scan(&locationID, &recordedAt)
 
 	if err != nil {
@@ -65,11 +85,37 @@ func (h *GPSHandler) CreateGPSLocation(c *gin.Context) {
 }
 
 func (h *GPSHandler) GetTripLocations(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	tripID := c.Param("trip_id")
 	tripUUID, err := uuid.Parse(tripID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid trip ID"})
 		return
+	}
+
+	// Verify trip belongs to company
+	if userCompanyID != nil {
+		var tripCompanyID uuid.UUID
+		err := h.DB.QueryRow("SELECT company_id FROM trips WHERE id = $1", tripUUID).Scan(&tripCompanyID)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Trip not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
+			return
+		}
+		if tripCompanyID != *userCompanyID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Trip không thuộc công ty của bạn"})
+			return
+		}
 	}
 
 	query := `

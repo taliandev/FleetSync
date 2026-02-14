@@ -252,7 +252,7 @@ export default function SOSDashboard() {
                       <span>📞 {sos.driver_phone}</span>
                       <span>⏱️ {formatElapsedTime(sos.seconds_elapsed)}</span>
                       {sos.trip_id && (
-                        <Link href={`/manager/trips/${sos.trip_id}`} className="text-blue-600 dark:text-blue-400 hover:underline">
+                        <Link href={`/dispatch/trips/${sos.trip_id}`} className="text-blue-600 dark:text-blue-400 hover:underline">
                           🚛 View Trip
                         </Link>
                       )}
@@ -310,7 +310,7 @@ export default function SOSDashboard() {
                   </button>
 
                   <button
-                    onClick={() => router.push(`/manager/sos/${sos.id}`)}
+                    onClick={() => router.push(`/dispatch/sos/${sos.id}`)}
                     className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium whitespace-nowrap transition-colors"
                   >
                     📋 Details

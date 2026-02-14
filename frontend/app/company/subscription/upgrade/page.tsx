@@ -102,6 +102,23 @@ export default function UpgradeSubscriptionPage() {
     }).format(price)
   }
 
+  const getAvailablePlans = () => {
+    if (!currentSubscription) return plans
+
+    // Show all plans except current plan (allow both upgrade and downgrade)
+    return plans.filter(plan => plan.id !== currentSubscription.plan_id)
+  }
+
+  const isUpgrade = (plan: SubscriptionPlan) => {
+    if (!currentSubscription) return true
+    return plan.price_monthly > currentSubscription.price
+  }
+
+  const isDowngrade = (plan: SubscriptionPlan) => {
+    if (!currentSubscription) return false
+    return plan.price_monthly < currentSubscription.price
+  }
+
   const calculateProration = () => {
     if (!currentSubscription || !selectedPlan) return 0
 
@@ -115,14 +132,7 @@ export default function UpgradeSubscriptionPage() {
     const priceDiff = selectedPlan.price_monthly - currentSubscription.price
     const proration = (priceDiff * remainingDays) / totalDays
 
-    return Math.max(0, proration)
-  }
-
-  const getAvailablePlans = () => {
-    if (!currentSubscription) return plans
-
-    // Only show plans with higher price (upgrades)
-    return plans.filter(plan => plan.price_monthly > currentSubscription.price)
+    return proration // Can be negative for downgrade (credit)
   }
 
   if (loading) {
@@ -154,10 +164,10 @@ export default function UpgradeSubscriptionPage() {
           ← Back to Subscription
         </Link>
         <h1 className="text-3xl font-bold text-black dark:text-white">
-          Nâng cấp gói dịch vụ
+          Thay đổi gói dịch vụ
         </h1>
         <p className="text-gray-600 dark:text-gray-400 mt-1">
-          Chọn gói phù hợp với nhu cầu của bạn
+          Nâng cấp hoặc hạ cấp gói phù hợp với nhu cầu của bạn
         </p>
       </div>
 
@@ -194,7 +204,7 @@ export default function UpgradeSubscriptionPage() {
         <div className="text-center py-12 bg-white dark:bg-zinc-900 rounded-xl border border-gray-200 dark:border-white/10">
           <TrendingUp className="w-12 h-12 text-gray-400 mx-auto mb-4" />
           <p className="text-gray-600 dark:text-gray-400">
-            Bạn đang sử dụng gói cao nhất
+            Không có gói khác để thay đổi
           </p>
         </div>
       ) : (
@@ -202,6 +212,8 @@ export default function UpgradeSubscriptionPage() {
           {availablePlans.map((plan) => {
             const isSelected = selectedPlan?.id === plan.id
             const isPopular = plan.code === 'professional'
+            const planIsUpgrade = isUpgrade(plan)
+            const planIsDowngrade = isDowngrade(plan)
 
             return (
               <div
@@ -216,6 +228,24 @@ export default function UpgradeSubscriptionPage() {
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2">
                     <span className="bg-purple-600 text-white px-4 py-1 rounded-full text-xs font-bold">
                       POPULAR
+                    </span>
+                  </div>
+                )}
+                
+                {planIsUpgrade && (
+                  <div className="absolute -top-3 right-4">
+                    <span className="bg-green-600 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3" />
+                      UPGRADE
+                    </span>
+                  </div>
+                )}
+                
+                {planIsDowngrade && (
+                  <div className="absolute -top-3 right-4">
+                    <span className="bg-orange-600 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3 rotate-180" />
+                      DOWNGRADE
                     </span>
                   </div>
                 )}
@@ -281,30 +311,68 @@ export default function UpgradeSubscriptionPage() {
         </div>
       )}
 
-      {/* Upgrade Summary */}
+      {/* Upgrade/Downgrade Summary */}
       {selectedPlan && (
         <div className="bg-white dark:bg-zinc-900 rounded-xl border border-gray-200 dark:border-white/10 p-6">
           <h3 className="text-xl font-bold text-black dark:text-white mb-4">
-            Tóm tắt nâng cấp
+            Tóm tắt thay đổi
           </h3>
 
           <div className="space-y-3 mb-6">
             <div className="flex items-center justify-between py-3 border-b border-gray-200 dark:border-white/10">
               <span className="text-gray-600 dark:text-gray-400">Gói hiện tại</span>
-              <span className="font-semibold text-black dark:text-white">
-                {currentSubscription.plan?.name}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-black dark:text-white">
+                  {currentSubscription.plan?.name}
+                </span>
+                {currentSubscription.status === 'trial' && (
+                  <span className="text-xs bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400 px-2 py-1 rounded">
+                    Trial
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex items-center justify-between py-3 border-b border-gray-200 dark:border-white/10">
               <span className="text-gray-600 dark:text-gray-400">Gói mới</span>
-              <span className="font-semibold text-black dark:text-white">
-                {selectedPlan.name}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-black dark:text-white">
+                  {selectedPlan.name}
+                </span>
+                {isUpgrade(selectedPlan) && (
+                  <span className="text-xs bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400 px-2 py-1 rounded">
+                    Upgrade
+                  </span>
+                )}
+                {isDowngrade(selectedPlan) && (
+                  <span className="text-xs bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-400 px-2 py-1 rounded">
+                    Downgrade
+                  </span>
+                )}
+              </div>
             </div>
+            
+            {currentSubscription.status === 'trial' && (
+              <div className="py-3 border-b border-gray-200 dark:border-white/10">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-gray-600 dark:text-gray-400">Status</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-blue-600 dark:text-blue-400">Trial</span>
+                    <ArrowRight className="w-4 h-4 text-gray-400" />
+                    <span className="text-sm text-green-600 dark:text-green-400 font-semibold">Active</span>
+                  </div>
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Subscription sẽ chuyển sang trạng thái Active sau khi thay đổi gói
+                </p>
+              </div>
+            )}
+            
             <div className="flex items-center justify-between py-3 border-b border-gray-200 dark:border-white/10">
-              <span className="text-gray-600 dark:text-gray-400">Proration (còn lại)</span>
-              <span className="font-semibold text-black dark:text-white">
-                {formatPrice(calculateProration())}
+              <span className="text-gray-600 dark:text-gray-400">
+                {calculateProration() >= 0 ? 'Phí proration' : 'Credit (hoàn lại)'}
+              </span>
+              <span className={`font-semibold ${calculateProration() >= 0 ? 'text-black dark:text-white' : 'text-green-600 dark:text-green-400'}`}>
+                {calculateProration() >= 0 ? formatPrice(calculateProration()) : formatPrice(Math.abs(calculateProration()))}
               </span>
             </div>
             <div className="flex items-center justify-between py-3">
@@ -314,6 +382,23 @@ export default function UpgradeSubscriptionPage() {
               </span>
             </div>
           </div>
+
+          {currentSubscription.status === 'trial' && (
+            <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+              <p className="text-sm text-blue-800 dark:text-blue-400">
+                ℹ️ <strong>Chuyển từ Trial sang Active:</strong> Sau khi thay đổi gói, subscription của bạn sẽ chuyển sang trạng thái Active và bắt đầu chu kỳ thanh toán mới.
+              </p>
+            </div>
+          )}
+
+          {isDowngrade(selectedPlan) && currentSubscription.status !== 'trial' && (
+            <div className="mb-6 p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg">
+              <p className="text-sm text-orange-800 dark:text-orange-400">
+                ⚠️ <strong>Lưu ý:</strong> Khi hạ cấp, một số tính năng sẽ bị giới hạn. 
+                Số tiền thừa sẽ được hoàn lại dưới dạng credit cho chu kỳ tiếp theo.
+              </p>
+            </div>
+          )}
 
           <button
             onClick={() => setShowConfirmModal(true)}
@@ -327,7 +412,7 @@ export default function UpgradeSubscriptionPage() {
               </>
             ) : (
               <>
-                Xác nhận nâng cấp
+                {isUpgrade(selectedPlan) ? 'Xác nhận nâng cấp' : 'Xác nhận hạ cấp'}
                 <ArrowRight className="w-5 h-5" />
               </>
             )}
@@ -341,7 +426,7 @@ export default function UpgradeSubscriptionPage() {
           <div className="bg-white dark:bg-zinc-900 rounded-xl max-w-md w-full p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-xl font-bold text-black dark:text-white">
-                Xác nhận nâng cấp
+                {isUpgrade(selectedPlan) ? 'Xác nhận nâng cấp' : 'Xác nhận hạ cấp'}
               </h3>
               <button
                 onClick={() => setShowConfirmModal(false)}
@@ -352,18 +437,29 @@ export default function UpgradeSubscriptionPage() {
             </div>
 
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Bạn có chắc muốn nâng cấp lên gói <strong>{selectedPlan.name}</strong>?
-              Bạn sẽ được tính phí proration cho thời gian còn lại của chu kỳ hiện tại.
+              Bạn có chắc muốn {isUpgrade(selectedPlan) ? 'nâng cấp' : 'hạ cấp'} {isUpgrade(selectedPlan) ? 'lên' : 'xuống'} gói <strong>{selectedPlan.name}</strong>?
+              {isUpgrade(selectedPlan) 
+                ? ' Bạn sẽ được tính phí proration cho thời gian còn lại của chu kỳ hiện tại.'
+                : ' Số tiền thừa sẽ được hoàn lại dưới dạng credit cho chu kỳ tiếp theo.'
+              }
             </p>
 
-            <div className="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-4 mb-6">
-              <p className="text-sm text-purple-900 dark:text-purple-300">
-                <strong>Phí proration:</strong> {formatPrice(calculateProration())}
+            <div className={`${isUpgrade(selectedPlan) ? 'bg-purple-50 dark:bg-purple-900/20' : 'bg-orange-50 dark:bg-orange-900/20'} rounded-lg p-4 mb-6`}>
+              <p className={`text-sm ${isUpgrade(selectedPlan) ? 'text-purple-900 dark:text-purple-300' : 'text-orange-900 dark:text-orange-300'}`}>
+                <strong>{calculateProration() >= 0 ? 'Phí proration:' : 'Credit (hoàn lại):'}</strong> {calculateProration() >= 0 ? formatPrice(calculateProration()) : formatPrice(Math.abs(calculateProration()))}
               </p>
-              <p className="text-sm text-purple-900 dark:text-purple-300 mt-1">
+              <p className={`text-sm ${isUpgrade(selectedPlan) ? 'text-purple-900 dark:text-purple-300' : 'text-orange-900 dark:text-orange-300'} mt-1`}>
                 <strong>Giá mới:</strong> {formatPrice(selectedPlan.price_monthly)}/tháng
               </p>
             </div>
+
+            {isDowngrade(selectedPlan) && (
+              <div className="mb-6 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                <p className="text-xs text-yellow-800 dark:text-yellow-400">
+                  ⚠️ Một số tính năng sẽ bị giới hạn sau khi hạ cấp. Vui lòng đảm bảo usage của bạn không vượt quá giới hạn của gói mới.
+                </p>
+              </div>
+            )}
 
             <div className="flex gap-3">
               <button
@@ -375,7 +471,7 @@ export default function UpgradeSubscriptionPage() {
               <button
                 onClick={handleUpgrade}
                 disabled={submitting}
-                className="flex-1 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
+                className={`flex-1 py-3 ${isUpgrade(selectedPlan) ? 'bg-purple-600 hover:bg-purple-700' : 'bg-orange-600 hover:bg-orange-700'} text-white rounded-lg font-semibold transition-colors disabled:opacity-50`}
               >
                 {submitting ? 'Processing...' : 'Xác nhận'}
               </button>
