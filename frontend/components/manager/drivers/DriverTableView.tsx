@@ -55,7 +55,7 @@ export default function DriverTableView({ drivers, getStatusBadge }: DriverTable
               <tr 
                 key={driver.id}
                 className="hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                onClick={() => router.push(`/manager/drivers/${driver.id}`)}
+                onClick={() => router.push(`/company/drivers/${driver.id}`)}
               >
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="flex items-center gap-3">
@@ -133,7 +133,7 @@ export default function DriverTableView({ drivers, getStatusBadge }: DriverTable
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
-                      router.push(`/manager/drivers/${driver.id}`)
+                      router.push(`/company/drivers/${driver.id}`)
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-lg transition"
                   >

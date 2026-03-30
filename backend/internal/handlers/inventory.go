@@ -341,6 +341,14 @@ func (h *InventoryHandler) AdjustStock(c *gin.Context) {
 
 // GetStockMovements retrieves stock movement history
 func (h *InventoryHandler) GetStockMovements(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	warehouseID := c.Query("warehouse_id")
 	productID := c.Query("product_id")
 	movementType := c.Query("type")
@@ -362,6 +370,13 @@ func (h *InventoryHandler) GetStockMovements(c *gin.Context) {
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND sm.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if warehouseID != "" {
 		warehouseUUID, err := uuid.Parse(warehouseID)
@@ -439,6 +454,14 @@ func (h *InventoryHandler) GetStockMovements(c *gin.Context) {
 
 // GetLowStockItems retrieves items below minimum stock level
 func (h *InventoryHandler) GetLowStockItems(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	query := `
 		SELECT 
 			i.id, i.warehouse_id, i.product_id, i.quantity, i.available_quantity,
@@ -449,10 +472,21 @@ func (h *InventoryHandler) GetLowStockItems(c *gin.Context) {
 		INNER JOIN warehouses w ON i.warehouse_id = w.id
 		WHERE i.quantity <= p.min_stock_level
 		AND p.status = 'active'
-		ORDER BY (p.min_stock_level - i.quantity) DESC
 	`
 
-	rows, err := h.DB.Query(query)
+	args := []interface{}{}
+	argPos := 1
+
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND i.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
+
+	query += " ORDER BY (p.min_stock_level - i.quantity) DESC"
+
+	rows, err := h.DB.Query(query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi truy vấn dữ liệu"})
 		return

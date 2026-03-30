@@ -29,9 +29,20 @@ export default function CompanySubscriptionPage() {
   const [subscription, setSubscription] = useState<any>(null)
   const [plans, setPlans] = useState<SubscriptionPlan[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
+  const [showUpgradeSuccess, setShowUpgradeSuccess] = useState(false)
 
   useEffect(() => {
     loadData()
+    
+    // Check for upgrade success message
+    const urlParams = new URLSearchParams(window.location.search)
+    if (urlParams.get('upgraded') === 'true') {
+      setShowUpgradeSuccess(true)
+      // Clean URL
+      window.history.replaceState({}, '', '/company/subscription')
+      // Hide message after 5 seconds
+      setTimeout(() => setShowUpgradeSuccess(false), 5000)
+    }
   }, [user])
 
   const loadData = async () => {
@@ -44,6 +55,16 @@ export default function CompanySubscriptionPage() {
         getSubscriptionPlans({ public_only: true, active_only: true }),
         getInvoices({ company_id: user.company_id })
       ])
+      
+      // DEBUG: Log subscription data
+      console.log('🔍 Subscription Debug:', {
+        subscription: subResponse,
+        end_date: subResponse?.end_date,
+        end_date_parsed: new Date(subResponse?.end_date),
+        current_time: new Date(),
+        days_until_expiry: subResponse?.end_date ? Math.ceil((new Date(subResponse.end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : 'N/A'
+      })
+      
       setSubscription(subResponse)
       setPlans(plansResponse)
       setInvoices(invoicesResponse)
@@ -112,7 +133,7 @@ export default function CompanySubscriptionPage() {
           Công ty chưa có gói subscription
         </p>
         <Link
-          href="/#pricing"
+          href="/company/subscription/upgrade"
           className="inline-flex items-center gap-2 px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg"
         >
           Xem các gói dịch vụ
@@ -128,6 +149,21 @@ export default function CompanySubscriptionPage() {
     (new Date(subscription.end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
   )
   
+  // DEBUG: More detailed calculation
+  const endDate = new Date(subscription.end_date)
+  const now = new Date()
+  const diffMs = endDate.getTime() - now.getTime()
+  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24))
+  
+  console.log('📅 Date Debug:', {
+    end_date_string: subscription.end_date,
+    end_date_parsed: endDate,
+    current_date: now,
+    diff_milliseconds: diffMs,
+    diff_days: diffDays,
+    is_expired: diffDays <= 0
+  })
+  
   // Calculate days until trial ends
   const daysUntilTrialEnd = subscription.trial_end_date
     ? Math.ceil(
@@ -137,6 +173,21 @@ export default function CompanySubscriptionPage() {
 
   return (
     <div className="space-y-6">
+      {/* Success Message */}
+      {showUpgradeSuccess && (
+        <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-start gap-3">
+          <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-green-800 dark:text-green-400">
+              Thay đổi gói thành công!
+            </p>
+            <p className="text-sm text-green-600 dark:text-green-300 mt-1">
+              Gói dịch vụ của bạn đã được cập nhật. Các tính năng mới sẽ có hiệu lực ngay lập tức.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-black dark:text-white">
@@ -225,7 +276,13 @@ export default function CompanySubscriptionPage() {
               <div>
                 <p className="text-xs text-purple-200">Còn lại</p>
                 <p className="font-semibold">
-                  {daysUntilExpiry > 0 ? `${daysUntilExpiry} ngày` : 'Đã hết hạn'}
+                  {daysUntilExpiry > 0 ? `${daysUntilExpiry} ngày` : (
+                    subscription.status === 'active' ? 'Đang cập nhật...' : 'Đã hết hạn'
+                  )}
+                </p>
+                {/* DEBUG INFO */}
+                <p className="text-xs text-purple-300 mt-1">
+                  Debug: {subscription.end_date} | {new Date(subscription.end_date).toLocaleDateString('vi-VN')}
                 </p>
               </div>
             </div>
@@ -236,7 +293,13 @@ export default function CompanySubscriptionPage() {
         {isTrial && daysUntilTrialEnd <= 7 && daysUntilTrialEnd > 0 && (
           <div className="mt-6 p-4 bg-yellow-500/20 border border-yellow-400/30 rounded-lg">
             <p className="text-sm">
-              ⚠️ Gói trial của bạn sắp hết hạn trong {daysUntilTrialEnd} ngày. Vui lòng nâng cấp để tiếp tục sử dụng dịch vụ.
+              ⚠️ Gói trial của bạn sắp hết hạn trong {daysUntilTrialEnd} ngày. 
+              <Link 
+                href="/company/subscription/upgrade" 
+                className="ml-2 underline hover:no-underline font-semibold"
+              >
+                Nâng cấp ngay
+              </Link> để tiếp tục sử dụng dịch vụ.
             </p>
           </div>
         )}
@@ -245,7 +308,13 @@ export default function CompanySubscriptionPage() {
         {!isTrial && daysUntilExpiry <= 7 && daysUntilExpiry > 0 && (
           <div className="mt-6 p-4 bg-yellow-500/20 border border-yellow-400/30 rounded-lg">
             <p className="text-sm">
-              ⚠️ Gói của bạn sắp hết hạn trong {daysUntilExpiry} ngày. Vui lòng gia hạn để tránh gián đoạn dịch vụ.
+              ⚠️ Gói của bạn sắp hết hạn trong {daysUntilExpiry} ngày. 
+              <Link 
+                href="/company/subscription/upgrade" 
+                className="ml-2 underline hover:no-underline font-semibold"
+              >
+                Gia hạn ngay
+              </Link> để tránh gián đoạn dịch vụ.
             </p>
           </div>
         )}

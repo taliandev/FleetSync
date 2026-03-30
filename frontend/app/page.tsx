@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/authStore'
+import Image from 'next/image'
 
 export default function Home() {
   const router = useRouter()
@@ -34,16 +35,22 @@ export default function Home() {
   }, [_hasHydrated, isAuthenticated, user, router])
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-white dark:bg-zinc-950">
+    <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50 dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-950">
       <div className="text-center">
-        <div className="w-16 h-16 bg-gradient-to-br from-purple-600 to-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <span className="text-white font-bold text-2xl">F</span>
+        <div className="mb-6 animate-pulse">
+          <Image
+            src="/asset/Logo-main.jpeg"
+            alt="FleetSync Logo"
+            width={80}
+            height={80}
+            className="rounded-2xl shadow-2xl mx-auto"
+            priority
+          />
         </div>
-        <h1 className="text-2xl font-bold text-black dark:text-white mb-2">FleetSync</h1>
         <div className="flex items-center justify-center gap-2">
-          <div className="w-2 h-2 bg-purple-600 rounded-full animate-bounce"></div>
-          <div className="w-2 h-2 bg-purple-600 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-          <div className="w-2 h-2 bg-purple-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+          <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce"></div>
+          <div className="w-2 h-2 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
+          <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
         </div>
       </div>
     </div>

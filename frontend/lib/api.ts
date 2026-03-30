@@ -179,6 +179,8 @@ export const createUser = async (data: {
   full_name: string
   phone?: string
   role: 'admin' | 'manager' | 'driver' | 'warehouse_manager' | 'company_admin' | 'dispatcher'
+  company_id?: string
+  warehouse_id?: string
 }) => {
   const response = await api.post('/users', data)
   return response.data
@@ -189,6 +191,7 @@ export const updateUser = async (id: string, data: {
   phone?: string
   role?: string
   status?: string
+  warehouse_id?: string
 }) => {
   const response = await api.put(`/users/${id}`, data)
   return response.data
@@ -643,6 +646,58 @@ export const updateSettings = async (settings: Record<string, string>) => {
 
 export const resetSettings = async (category?: string) => {
   const response = await api.post('/settings/reset', null, { params: category ? { category } : {} })
+  return response.data
+}
+
+// ============================================
+// BACKUP API
+// ============================================
+
+export interface Backup {
+  id: string
+  backup_type: string
+  backup_method: string
+  file_path: string
+  file_size_bytes?: number
+  status: string
+  started_at: string
+  completed_at?: string
+  duration_seconds?: number
+  error_message?: string
+  metadata?: string
+  created_by?: string
+  created_at: string
+}
+
+export const createBackup = async () => {
+  const response = await api.post('/backups')
+  return response.data
+}
+
+export const getBackups = async (params?: { limit?: number; offset?: number }) => {
+  const response = await api.get('/backups', { params })
+  return response.data
+}
+
+export const getLastBackup = async () => {
+  const response = await api.get('/backups/last')
+  return response.data
+}
+
+export const getBackupStats = async () => {
+  const response = await api.get('/backups/stats')
+  return response.data
+}
+
+export const restoreBackup = async (backupId: string) => {
+  const response = await api.post(`/backups/${backupId}/restore`)
+  return response.data
+}
+
+export const cleanupOldBackups = async (retentionDays?: number) => {
+  const response = await api.post('/backups/cleanup', null, {
+    params: retentionDays ? { retention_days: retentionDays } : {}
+  })
   return response.data
 }
 

@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 interface QuotaWarningProps {
-  resourceType: string
   resourceLabel: string
   current: number
   max: number
@@ -13,7 +12,6 @@ interface QuotaWarningProps {
 }
 
 export default function QuotaWarning({
-  resourceType,
   resourceLabel,
   current,
   max,
@@ -31,7 +29,6 @@ export default function QuotaWarning({
   if (dismissed) return null
 
   const isExceeded = percentage >= 100
-  const isNearLimit = percentage >= 80 && percentage < 100
 
   const handleDismiss = () => {
     setDismissed(true)
@@ -94,7 +91,7 @@ export default function QuotaWarning({
           </p>
 
           <Link
-            href="/settings/subscription"
+            href="/company/subscription/upgrade"
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-colors ${
               isExceeded
                 ? 'bg-red-600 hover:bg-red-700 text-white'

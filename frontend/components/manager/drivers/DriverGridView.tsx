@@ -29,7 +29,7 @@ export default function DriverGridView({ drivers, getStatusBadge }: DriverGridVi
       {drivers.map((driver) => (
         <div
           key={driver.id}
-          onClick={() => router.push(`/manager/drivers/${driver.id}`)}
+          onClick={() => router.push(`/company/drivers/${driver.id}`)}
           className="group bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 hover:border-purple-500 dark:hover:border-purple-400 hover:shadow-lg transition-all cursor-pointer"
         >
           {/* Header */}

@@ -50,7 +50,7 @@ export default function VehicleTableView({ vehicles, getStatusBadge }: VehicleTa
               <tr 
                 key={vehicle.id}
                 className="hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                onClick={() => router.push(`/manager/vehicles/${vehicle.id}`)}
+                onClick={() => router.push(`/company/vehicles/${vehicle.id}`)}
               >
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="flex items-center gap-3">
@@ -95,7 +95,7 @@ export default function VehicleTableView({ vehicles, getStatusBadge }: VehicleTa
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
-                      router.push(`/manager/vehicles/${vehicle.id}`)
+                      router.push(`/company/vehicles/${vehicle.id}`)
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition"
                   >

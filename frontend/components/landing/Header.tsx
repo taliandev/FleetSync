@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLanguage } from '@/contexts/LanguageContext'
+import Image from 'next/image'
 
 export default function Header() {
   const router = useRouter()
@@ -27,7 +28,7 @@ export default function Header() {
   }
 
   const navItems = [
-    { label: t('header.services'), action: () => router.push('/landing/services') },
+    { label: t('header.services'), action: () => router.push('#') },
     { label: t('header.pricing'), action: () => scrollToSection('pricing') },
   ]
 
@@ -44,13 +45,19 @@ export default function Header() {
           {/* Logo */}
           <a
             href="/landing"
-            className={`text-2xl font-bold transition-colors ${
-              scrolled ? 'text-black' : 'text-white'
-            }`}
+            className="flex items-center gap-3 transition-opacity hover:opacity-80"
           >
-            <span className="relative">
-              SLog
-              <span className="absolute -bottom-1 left-0 w-full h-0.5 bg-gradient-to-r from-blue-600 to-purple-600" />
+            <Image
+              src="/asset/Logo-main.jpeg"
+              alt="FleetSync Logo"
+              width={40}
+              height={40}
+              className="rounded-lg"
+            />
+            <span className={`text-xl font-bold transition-colors ${
+              scrolled ? 'text-black' : 'text-white'
+            }`}>
+              FleetSync
             </span>
           </a>
 

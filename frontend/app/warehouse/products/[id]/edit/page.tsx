@@ -76,7 +76,7 @@ export default function EditProductPage() {
       success('Cập nhật sản phẩm thành công')
       
       setTimeout(() => {
-        router.push('/manager/products')
+        router.push('/warehouse/products')
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể cập nhật sản phẩm')

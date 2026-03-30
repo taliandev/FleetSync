@@ -64,7 +64,7 @@ export default function CreateProductPage() {
       await createProduct(payload)
       success('Tạo sản phẩm thành công')
       setTimeout(() => {
-        router.push('/manager/products')
+        router.push('/warehouse/products')
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể tạo sản phẩm')

@@ -158,6 +158,53 @@ func (h *SubscriptionExtendedHandler) ChangeSubscriptionStatus(c *gin.Context) {
 	})
 }
 
+// RenewSubscription extends the end_date by one billing cycle (Admin only)
+func (h *SubscriptionExtendedHandler) RenewSubscription(c *gin.Context) {
+	subID := c.Param("id")
+	subUUID, err := uuid.Parse(subID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	// Get subscription details
+	var billingCycle string
+	var currentEndDate string
+	err = h.DB.QueryRow(`
+		SELECT billing_cycle, end_date
+		FROM company_subscriptions
+		WHERE id = $1
+	`, subUUID).Scan(&billingCycle, &currentEndDate)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Subscription not found"})
+		return
+	}
+
+	// Calculate new end_date
+	var newEndDate string
+	if billingCycle == "monthly" {
+		newEndDate = "CURRENT_DATE + INTERVAL '1 month'"
+	} else {
+		newEndDate = "CURRENT_DATE + INTERVAL '1 year'"
+	}
+
+	// Update end_date
+	_, err = h.DB.Exec(`
+		UPDATE company_subscriptions
+		SET end_date = `+newEndDate+`, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+	`, subUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to renew subscription"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Subscription renewed successfully",
+		"subscription_id": subID,
+	})
+}
+
 // GetSubscriptionHistory returns status change history
 func (h *SubscriptionExtendedHandler) GetSubscriptionHistory(c *gin.Context) {
 	subID := c.Param("id")

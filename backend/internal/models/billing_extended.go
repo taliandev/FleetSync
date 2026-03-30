@@ -103,41 +103,6 @@ type TrialConversionRule struct {
 	UpdatedAt               time.Time  `json:"updated_at" db:"updated_at"`
 }
 
-// SubscriptionStateMachine defines valid state transitions
-type SubscriptionStateMachine struct {
-	CurrentState string
-	AllowedTransitions map[string][]string
-}
-
-// NewSubscriptionStateMachine creates state machine
-func NewSubscriptionStateMachine() *SubscriptionStateMachine {
-	return &SubscriptionStateMachine{
-		AllowedTransitions: map[string][]string{
-			"trial": {"active", "cancelled", "suspended"},
-			"active": {"past_due", "cancelled", "suspended"},
-			"past_due": {"active", "suspended", "cancelled"},
-			"suspended": {"active", "cancelled"},
-			"cancelled": {}, // Terminal state
-		},
-	}
-}
-
-// CanTransition checks if transition is valid
-func (sm *SubscriptionStateMachine) CanTransition(from, to string) bool {
-	allowed, exists := sm.AllowedTransitions[from]
-	if !exists {
-		return false
-	}
-	for _, state := range allowed {
-		if state == to {
-			return true
-		}
-	}
-	return false
-}
-
-// GetAllowedTransitions returns allowed next states
-func (sm *SubscriptionStateMachine) GetAllowedTransitions(from string) []string {
-	return sm.AllowedTransitions[from]
-}
+// Note: SubscriptionStateMachine moved to subscription_state_machine.go
+// for better organization and enhanced functionality
 

@@ -38,7 +38,7 @@ export default function ProductDetailPage() {
       await deleteProduct(params.id as string)
       success('Xóa sản phẩm thành công')
       setTimeout(() => {
-        router.push('/manager/products')
+        router.push('/warehouse/products')
       }, 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Không thể xóa sản phẩm')
@@ -60,7 +60,7 @@ export default function ProductDetailPage() {
       <div className="flex flex-col items-center justify-center min-h-screen gap-4">
         <p className="text-gray-500">Không tìm thấy sản phẩm</p>
         <button
-          onClick={() => router.push('/manager/products')}
+          onClick={() => router.push('/warehouse/products')}
           className="px-6 py-3 bg-white text-black rounded-lg hover:bg-gray-100 font-medium"
         >
           Quay lại danh sách
@@ -100,7 +100,7 @@ export default function ProductDetailPage() {
           
           <div className="flex items-center gap-3">
             <button
-              onClick={() => router.push(`/manager/products/${product.id}/edit`)}
+              onClick={() => router.push(`/warehouse/products/${product.id}/edit`)}
               className="px-6 py-3 bg-white dark:bg-white text-black rounded-lg hover:bg-gray-100 font-medium transition-colors"
             >
               Chỉnh sửa

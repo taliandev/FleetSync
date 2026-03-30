@@ -137,6 +137,8 @@ func (h *WarehouseHandler) GetWarehouse(c *gin.Context) {
 
 // CreateWarehouse creates a new warehouse (Admin only)
 func (h *WarehouseHandler) CreateWarehouse(c *gin.Context) {
+	fmt.Println("⚠️ [OLD] Using OLD CreateWarehouse handler WITHOUT atomic quota check")
+	
 	// Get company ID from context for company isolation
 	var userCompanyID *uuid.UUID
 	if companyIDVal, exists := c.Get("userCompanyID"); exists {

@@ -126,7 +126,7 @@ export default function ProductsPage() {
             <p className="text-gray-500 dark:text-gray-400 mt-1">Quản lý danh mục sản phẩm và hàng hóa</p>
           </div>
           <button
-            onClick={() => router.push('/manager/products/create')}
+            onClick={() => router.push('/warehouse/products/create')}
             className="px-6 py-3 bg-white shadow-md dark:bg-white text-black dark:text-black rounded-xl hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors flex items-center gap-2 justify-center"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -272,7 +272,7 @@ export default function ProductsPage() {
             </p>
             {!searchQuery && !filterCategory && !filterStatus && (
               <button
-                onClick={() => router.push('/manager/products/create')}
+                onClick={() => router.push('/warehouse/products/create')}
                 className="mt-4 px-6 py-2 bg-white dark:bg-white text-black dark:text-black rounded-lg hover:bg-gray-100 dark:hover:bg-gray-200 font-medium transition-colors"
               >
                 Thêm sản phẩm đầu tiên
@@ -351,7 +351,7 @@ export default function ProductsPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           <button
-                            onClick={() => router.push(`/manager/products/${product.id}`)}
+                            onClick={() => router.push(`/warehouse/products/${product.id}`)}
                             className="p-2 text-blue-500 hover:text-blue-400 transition-colors"
                             title="Xem chi tiết"
                           >
@@ -361,7 +361,7 @@ export default function ProductsPage() {
                             </svg>
                           </button>
                           <button
-                            onClick={() => router.push(`/manager/products/${product.id}/edit`)}
+                            onClick={() => router.push(`/warehouse/products/${product.id}/edit`)}
                             className="p-2 text-yellow-500 hover:text-yellow-400 transition-colors"
                             title="Chỉnh sửa"
                           >

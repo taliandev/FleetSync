@@ -1,6 +1,7 @@
 'use client'
 
 import { useLanguage } from '@/contexts/LanguageContext'
+import Image from 'next/image'
 
 export default function Footer() {
   const { t } = useLanguage()
@@ -77,12 +78,23 @@ export default function Footer() {
         <div className="grid md:grid-cols-12 gap-12 mb-16">
           {/* Brand Column - Wider */}
           <div className="md:col-span-4">
-            <h3 className="text-3xl font-bold mb-4">
-              <span className="relative">
-                SLog
-                <span className="absolute -bottom-1 left-0 w-full h-0.5 bg-gradient-to-r from-blue-600 to-purple-600" />
+            {/* Logo matching Header */}
+            <a
+              href="/landing"
+              className="inline-flex items-center gap-3 mb-4 transition-opacity hover:opacity-80"
+            >
+              <Image
+                src="/asset/Logo-main.jpeg"
+                alt="FleetSync Logo"
+                width={40}
+                height={40}
+                className="rounded-lg"
+              />
+              <span className="text-2xl font-bold text-white">
+                FleetSync
               </span>
-            </h3>
+            </a>
+            
             <p className="text-gray-400 text-sm leading-relaxed mb-6">
               {t('footer.tagline')}
             </p>

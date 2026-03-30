@@ -92,16 +92,28 @@ func (s *SubscriptionService) UpdateSubscription(subID, newPlanID uuid.UUID, use
 
 	// 5. Update subscription (NOT create new)
 	// If upgrading/downgrading from trial, change status to active
+	// ALWAYS extend end_date from now (simpler and safer)
 	newStatus := currentSub.Status
+	now := time.Now()
+	var newEndDate time.Time
+	
 	if currentSub.Status == "trial" {
+		// Convert from trial to active
 		newStatus = "active"
+	}
+	
+	// Always extend from current date
+	if currentSub.BillingCycle == "monthly" {
+		newEndDate = now.AddDate(0, 1, 0) // Add 1 month from now
+	} else {
+		newEndDate = now.AddDate(1, 0, 0) // Add 1 year from now
 	}
 	
 	_, err = tx.Exec(`
 		UPDATE company_subscriptions
-		SET plan_id = $1, price = $2, currency = $3, status = $4, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $5
-	`, newPlanID, newPrice, newPlan.Currency, newStatus, subID)
+		SET plan_id = $1, price = $2, currency = $3, status = $4, end_date = $5, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $6
+	`, newPlanID, newPrice, newPlan.Currency, newStatus, newEndDate.Format("2006-01-02"), subID)
 	if err != nil {
 		return fmt.Errorf("failed to update subscription: %w", err)
 	}
@@ -165,7 +177,7 @@ func (s *SubscriptionService) ChangeStatus(subID uuid.UUID, newStatus string, re
 	}
 
 	// 2. Validate transition with StateMachine
-	if !s.StateMachine.CanTransition(currentStatus, newStatus) {
+	if !s.StateMachine.CanTransition(models.SubscriptionStatus(currentStatus), models.SubscriptionStatus(newStatus)) {
 		return fmt.Errorf("invalid status transition from '%s' to '%s'", currentStatus, newStatus)
 	}
 

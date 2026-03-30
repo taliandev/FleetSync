@@ -277,6 +277,40 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		}
 	}
 	
+	// If creating a driver, auto-create driver record
+	if req.Role == "driver" {
+		// Generate temporary license number
+		tempLicenseNumber := fmt.Sprintf("TEMP_%s", user.ID.String()[:8])
+		defaultLicenseType := "B" // Default car license
+		
+		driverQuery := `
+			INSERT INTO drivers (
+				user_id, full_name, phone, license_number, license_type, 
+				status, company_id, hire_date, created_at, updated_at
+			) VALUES (
+				$1, $2, $3, $4, $5, 'available', $6, CURRENT_DATE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+			)
+		`
+		
+		_, err = tx.Exec(driverQuery,
+			user.ID,              // user_id
+			req.FullName,         // full_name  
+			phone,                // phone
+			tempLicenseNumber,    // license_number (temporary)
+			defaultLicenseType,   // license_type (default)
+			req.CompanyID,        // company_id
+		)
+		
+		if err != nil {
+			fmt.Printf("[CreateUser] Failed to create driver record: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create driver profile"})
+			return
+		}
+		
+		fmt.Printf("[CreateUser] Auto-created driver record for user %s with temp license %s\n", 
+			user.ID, tempLicenseNumber)
+	}
+	
 	// Commit transaction
 	if err = tx.Commit(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})

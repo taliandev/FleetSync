@@ -5,6 +5,7 @@ import (
 
 	"slog-backend/internal/audit"
 	"slog-backend/internal/auth"
+	"slog-backend/internal/cache"
 	"slog-backend/internal/handlers"
 	"slog-backend/internal/middleware"
 	"slog-backend/internal/services"
@@ -12,9 +13,10 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
-func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.Engine {
+func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client, aiServiceURL string, backupService *services.BackupService) *gin.Engine {
 	r := gin.Default()
 
 	// Error handler middleware (must be first)
@@ -33,6 +35,25 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 
 	// Initialize services first
 	usageService := services.NewUsageService(db)
+	
+	// Initialize QuotaService with Redis cache
+	var quotaService *services.QuotaService
+	if redisClient != nil {
+		quotaService = services.NewQuotaService(db, redisClient)
+	} else {
+		quotaService = services.NewQuotaService(db, nil)
+	}
+	
+	// Initialize subscription cache and middleware
+	// Reuse existing Redis client from main.go (also used for GPS tracking)
+	var subscriptionMiddleware *middleware.SubscriptionMiddleware
+	if redisClient != nil {
+		subCache := cache.NewSubscriptionCache(redisClient)
+		subscriptionMiddleware = middleware.NewSubscriptionMiddleware(db, subCache)
+	} else {
+		// Fallback to DB-only mode if Redis not available
+		subscriptionMiddleware = middleware.NewSubscriptionMiddleware(db, nil)
+	}
 	
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(db)  // Use constructor with rate limiter
@@ -53,6 +74,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 	warehouseZoneHandler := &handlers.WarehouseZoneHandler{DB: db}
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 	settingHandler := &handlers.SettingHandler{DB: db}
+	backupHandler := &handlers.BackupHandler{BackupService: backupService}
 	productHandler := &handlers.ProductHandler{DB: db}
 	inventoryHandler := &handlers.InventoryHandler{DB: db}
 	sosHandler := &handlers.SOSHandler{DB: db}
@@ -82,6 +104,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 	// Protected routes
 	protected := api.Group("")
 	protected.Use(auth.AuthMiddleware())
+	protected.Use(subscriptionMiddleware.SoftLockMiddleware()) // Apply soft lock
 	protected.Use(middleware.AuditMiddleware(auditSvc)) // Auto-log important actions
 	{
 		// Auth
@@ -109,9 +132,16 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.GET("/trips", tripHandler.GetTrips)
 		protected.GET("/trips/:id", tripHandler.GetTrip)
 		// Create/Update/Delete: admin, company_admin, dispatcher
-		protected.POST("/trips", auth.RoleMiddleware("admin", "manager", "company_admin", "dispatcher"), tripHandler.CreateTrip)
+		protected.POST("/trips", 
+			auth.RoleMiddleware("admin", "manager", "company_admin", "dispatcher"), 
+			middleware.QuotaMiddleware(quotaService, "trips"),
+			tripHandler.CreateTripWithQuota(quotaService),
+		)
 		protected.PUT("/trips/:id", auth.RoleMiddleware("admin", "manager", "company_admin", "dispatcher"), tripHandler.UpdateTrip)
-		protected.DELETE("/trips/:id", auth.RoleMiddleware("admin", "manager", "company_admin", "dispatcher"), tripHandler.DeleteTrip)
+		protected.DELETE("/trips/:id", 
+			auth.RoleMiddleware("admin", "manager", "company_admin", "dispatcher"), 
+			tripHandler.DeleteTripWithQuota(quotaService),
+		)
 		// Status updates: all roles
 		protected.PATCH("/trips/:id/status", tripHandler.UpdateTripStatus)
 		// Driver actions
@@ -202,6 +232,14 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.PUT("/settings", auth.RoleMiddleware("admin"), settingHandler.UpdateSettings)
 		protected.POST("/settings/reset", auth.RoleMiddleware("admin"), settingHandler.ResetSettings)
 
+		// Backups (Admin only)
+		protected.POST("/backups", auth.RoleMiddleware("admin"), backupHandler.CreateBackup)
+		protected.GET("/backups", auth.RoleMiddleware("admin"), backupHandler.ListBackups)
+		protected.GET("/backups/last", auth.RoleMiddleware("admin"), backupHandler.GetLastBackup)
+		protected.GET("/backups/stats", auth.RoleMiddleware("admin"), backupHandler.GetBackupStats)
+		protected.POST("/backups/:id/restore", auth.RoleMiddleware("admin"), backupHandler.RestoreBackup)
+		protected.POST("/backups/cleanup", auth.RoleMiddleware("admin"), backupHandler.CleanupOldBackups)
+
 		// ========================================
 		// AUDIT LOGS (Admin only - Read only)
 		// ========================================
@@ -232,6 +270,7 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.POST("/subscriptions/:id/upgrade", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.UpgradeSubscription)
 		protected.POST("/subscriptions/:id/downgrade", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.DowngradeSubscription)
 		protected.POST("/subscriptions/:id/change-status", auth.RoleMiddleware("admin"), subscriptionExtendedHandler.ChangeSubscriptionStatus)
+		protected.POST("/subscriptions/:id/renew", auth.RoleMiddleware("admin"), subscriptionExtendedHandler.RenewSubscription)
 		protected.GET("/subscriptions/:id/history", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.GetSubscriptionHistory)
 		protected.GET("/subscriptions/:id/changes", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.GetSubscriptionChanges)
 		
@@ -259,16 +298,30 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		// Users (Admin and Company Admin can manage users)
 		protected.GET("/users", userHandler.GetUsers)
 		protected.GET("/users/:id", userHandler.GetUser)
-		protected.POST("/users", auth.RoleMiddleware("admin", "company_admin"), userHandler.CreateUser)
+		protected.POST("/users", 
+			auth.RoleMiddleware("admin", "company_admin"), 
+			middleware.QuotaMiddleware(quotaService, "users"),
+			userHandler.CreateUserWithQuota(quotaService),
+		)
 		protected.PUT("/users/:id", auth.RoleMiddleware("admin", "company_admin"), userHandler.UpdateUser)
-		protected.DELETE("/users/:id", auth.RoleMiddleware("admin", "company_admin"), userHandler.DeleteUser)
+		protected.DELETE("/users/:id", 
+			auth.RoleMiddleware("admin", "company_admin"), 
+			userHandler.DeleteUserWithQuota(quotaService),
+		)
 
 		// Vehicles (Admin, Company Admin, and Manager)
 		protected.GET("/vehicles", vehicleHandler.GetVehicles)
 		protected.GET("/vehicles/:id", vehicleHandler.GetVehicle)
-		protected.POST("/vehicles", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.CreateVehicle)
+		protected.POST("/vehicles", 
+			auth.RoleMiddleware("admin", "company_admin", "manager"), 
+			middleware.QuotaMiddleware(quotaService, "vehicles"),
+			vehicleHandler.CreateVehicleWithQuota(quotaService),
+		)
 		protected.PUT("/vehicles/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.UpdateVehicle)
-		protected.DELETE("/vehicles/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), vehicleHandler.DeleteVehicle)
+		protected.DELETE("/vehicles/:id", 
+			auth.RoleMiddleware("admin", "company_admin", "manager"), 
+			vehicleHandler.DeleteVehicleWithQuota(quotaService),
+		)
 		protected.GET("/vehicles/:id/drivers", driverHandler.GetVehicleDrivers)
 		protected.POST("/vehicles/:id/drivers", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.AssignDriverToVehicle)
 		protected.DELETE("/vehicles/:id/drivers/:driver_id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.UnassignDriverFromVehicle)
@@ -276,9 +329,16 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		// Drivers (Admin, Company Admin, and Manager)
 		protected.GET("/drivers", driverHandler.GetDrivers)
 		protected.GET("/drivers/:id", driverHandler.GetDriver)
-		protected.POST("/drivers", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.CreateDriver)
+		protected.POST("/drivers", 
+			auth.RoleMiddleware("admin", "company_admin", "manager"), 
+			middleware.QuotaMiddleware(quotaService, "drivers"),
+			driverHandler.CreateDriverWithQuota(quotaService),
+		)
 		protected.PUT("/drivers/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.UpdateDriver)
-		protected.DELETE("/drivers/:id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.DeleteDriver)
+		protected.DELETE("/drivers/:id", 
+			auth.RoleMiddleware("admin", "company_admin", "manager"), 
+			driverHandler.DeleteDriverWithQuota(quotaService),
+		)
 		
 		// Driver Statistics (Driver can view their own)
 		protected.GET("/drivers/me/statistics", auth.RoleMiddleware("driver"), driverHandler.GetDriverStatistics)
@@ -303,9 +363,17 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, aiServiceURL string) *gin.
 		protected.GET("/warehouses/:id", warehouseHandler.GetWarehouse)
 		protected.GET("/warehouses/:id/stats", warehouseHandler.GetWarehouseStats)
 		// Only company_admin can create/update/delete warehouses
-		protected.POST("/warehouses", auth.RoleMiddleware("admin", "company_admin"), warehouseHandler.CreateWarehouse)
+		// Quota middleware provides soft check, atomic update in handler prevents race condition
+		protected.POST("/warehouses", 
+			auth.RoleMiddleware("admin", "company_admin"), 
+			middleware.QuotaMiddleware(quotaService, "warehouses"), // Soft check
+			warehouseHandler.CreateWarehouseWithQuota(quotaService), // Atomic update
+		)
 		protected.PUT("/warehouses/:id", auth.RoleMiddleware("admin", "company_admin"), warehouseHandler.UpdateWarehouse)
-		protected.DELETE("/warehouses/:id", auth.RoleMiddleware("admin", "company_admin"), warehouseHandler.DeleteWarehouse)
+		protected.DELETE("/warehouses/:id", 
+			auth.RoleMiddleware("admin", "company_admin"), 
+			warehouseHandler.DeleteWarehouseWithQuota(quotaService), // Atomic decrement
+		)
 
 		// ========================================
 		// WAREHOUSE ZONES (Warehouse Manager manages)
