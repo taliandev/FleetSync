@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  payment-service:
+    build: .
+    ports:
+      - "8081:8081"
+    environment:
+      - PORT=8081
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=slog_db
+      - REDIS_URL=redis://redis:6379
+      - VNP_TMN_CODE=${VNP_TMN_CODE}
+      - VNP_HASH_SECRET=${VNP_HASH_SECRET}
+      - MAIN_SERVICE_URL=http://backend:8080
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - slog-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - slog-network
+
+networks:
+  slog-network:
+    external: true

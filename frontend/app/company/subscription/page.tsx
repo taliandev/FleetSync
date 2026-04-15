@@ -30,17 +30,26 @@ export default function CompanySubscriptionPage() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [showUpgradeSuccess, setShowUpgradeSuccess] = useState(false)
+  const [showPaymentSuccess, setShowPaymentSuccess] = useState(false)
+  const [showPaymentFailed, setShowPaymentFailed] = useState(false)
 
   useEffect(() => {
     loadData()
     
-    // Check for upgrade success message
+    // Check for payment/upgrade status
     const urlParams = new URLSearchParams(window.location.search)
-    if (urlParams.get('upgraded') === 'true') {
-      setShowUpgradeSuccess(true)
-      // Clean URL
+    
+    if (urlParams.get('payment') === 'success') {
+      setShowPaymentSuccess(true)
       window.history.replaceState({}, '', '/company/subscription')
-      // Hide message after 5 seconds
+      setTimeout(() => setShowPaymentSuccess(false), 5000)
+    } else if (urlParams.get('payment') === 'failed' || urlParams.get('payment') === 'error') {
+      setShowPaymentFailed(true)
+      window.history.replaceState({}, '', '/company/subscription')
+      setTimeout(() => setShowPaymentFailed(false), 5000)
+    } else if (urlParams.get('upgraded') === 'true') {
+      setShowUpgradeSuccess(true)
+      window.history.replaceState({}, '', '/company/subscription')
       setTimeout(() => setShowUpgradeSuccess(false), 5000)
     }
   }, [user])
@@ -173,7 +182,37 @@ export default function CompanySubscriptionPage() {
 
   return (
     <div className="space-y-6">
-      {/* Success Message */}
+      {/* Payment Success Message */}
+      {showPaymentSuccess && (
+        <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-start gap-3">
+          <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-green-800 dark:text-green-400">
+              Thanh toán thành công!
+            </p>
+            <p className="text-sm text-green-700 dark:text-green-500 mt-1">
+              Gói dịch vụ của bạn đã được nâng cấp. Vui lòng refresh trang để xem thay đổi.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Payment Failed Message */}
+      {showPaymentFailed && (
+        <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-red-800 dark:text-red-400">
+              Thanh toán thất bại
+            </p>
+            <p className="text-sm text-red-700 dark:text-red-500 mt-1">
+              Giao dịch không thành công. Vui lòng thử lại hoặc liên hệ support.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Upgrade Success Message (for downgrade or no payment needed) */}
       {showUpgradeSuccess && (
         <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-start gap-3">
           <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />

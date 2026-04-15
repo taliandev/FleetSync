@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
 
 	"slog-backend/internal/services"
 
@@ -26,7 +31,7 @@ func NewSubscriptionExtendedHandler(db *sql.DB) *SubscriptionExtendedHandler {
 	}
 }
 
-// UpgradeSubscription upgrades a subscription to a new plan (updates existing, not create new)
+// UpgradeSubscription - Redirect to Payment Service
 func (h *SubscriptionExtendedHandler) UpgradeSubscription(c *gin.Context) {
 	subID := c.Param("id")
 	subUUID, err := uuid.Parse(subID)
@@ -51,24 +56,110 @@ func (h *SubscriptionExtendedHandler) UpgradeSubscription(c *gin.Context) {
 		return
 	}
 
-	// Get user ID from context
-	userID, exists := c.Get("user_id")
+	// Get user company ID
+	userCompanyID, exists := c.Get("userCompanyID")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Company ID not found"})
 		return
 	}
-	userUUID := userID.(uuid.UUID)
+	companyID := userCompanyID.(uuid.UUID)
 
-	// Update subscription using service
-	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userUUID, req.Reason)
+	// Get current subscription
+	var currentSub struct {
+		PlanID uuid.UUID
+		Price  float64
+	}
+	err = h.DB.QueryRow(`
+		SELECT plan_id, price FROM company_subscriptions WHERE id = $1
+	`, subUUID).Scan(&currentSub.PlanID, &currentSub.Price)
+	
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Subscription not found"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Subscription upgraded successfully",
+	// Get new plan price
+	var newPlanPrice float64
+	var newPlanName string
+	err = h.DB.QueryRow(`
+		SELECT price_monthly, name FROM subscription_plans WHERE id = $1
+	`, newPlanUUID).Scan(&newPlanPrice, &newPlanName)
+	
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Plan not found"})
+		return
+	}
+
+	// Call Payment Service
+	paymentServiceURL := os.Getenv("PAYMENT_SERVICE_URL")
+	if paymentServiceURL == "" {
+		paymentServiceURL = "http://localhost:8081"
+	}
+
+	checkoutReq := map[string]interface{}{
+		"company_id":      companyID.String(),
 		"subscription_id": subID,
+		"amount":          newPlanPrice,
+		"payment_type":    "upgrade",
+		"description":     fmt.Sprintf("Upgrade to %s plan", newPlanName),
+		"idempotency_key": uuid.New().String(),
+	}
+
+	jsonData, _ := json.Marshal(checkoutReq)
+	
+	resp, err := http.Post(
+		paymentServiceURL+"/api/payments/checkout",
+		"application/json",
+		bytes.NewBuffer(jsonData),
+	)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create payment: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	
+	// Log response for debugging
+	fmt.Printf("Payment Service Response Status: %d\n", resp.StatusCode)
+	fmt.Printf("Payment Service Response Body: %s\n", string(body))
+	
+	// Check if payment service returned an error
+	if resp.StatusCode != http.StatusOK {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Payment service error",
+			"details": string(body),
+		})
+		return
+	}
+	
+	var result struct {
+		PaymentID  string  `json:"payment_id"`
+		PaymentURL string  `json:"payment_url"`
+		Amount     float64 `json:"amount"`
+		Status     string  `json:"status"`
+	}
+	
+	if err := json.Unmarshal(body, &result); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to parse payment response",
+			"details": err.Error(),
+			"body": string(body),
+		})
+		return
+	}
+
+	// Store new_plan_id temporarily for callback
+	// TODO: Store in Redis or session for production
+	
+	c.JSON(http.StatusOK, gin.H{
+		"payment_url":     result.PaymentURL,
+		"payment_id":      result.PaymentID,
+		"amount":          result.Amount,
+		"new_plan_id":     req.NewPlanID,
+		"subscription_id": subID,
+		"message":         "Redirect to payment gateway",
 	})
 }
 
@@ -115,6 +206,58 @@ func (h *SubscriptionExtendedHandler) DowngradeSubscription(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Subscription downgraded successfully",
 		"subscription_id": subID,
+	})
+}
+
+// PaymentCallback - Handle callback from Payment Service after successful payment
+func (h *SubscriptionExtendedHandler) PaymentCallback(c *gin.Context) {
+	var req struct {
+		PaymentID      string `json:"payment_id" binding:"required"`
+		SubscriptionID string `json:"subscription_id" binding:"required"`
+		NewPlanID      string `json:"new_plan_id" binding:"required"`
+		Status         string `json:"status" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Only process if payment succeeded
+	if req.Status != "succeeded" {
+		c.JSON(http.StatusOK, gin.H{"message": "Payment not succeeded, no action taken"})
+		return
+	}
+
+	subUUID, err := uuid.Parse(req.SubscriptionID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid subscription ID"})
+		return
+	}
+
+	newPlanUUID, err := uuid.Parse(req.NewPlanID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid plan ID"})
+		return
+	}
+
+	// Get user ID from context
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
+
+	// Update subscription
+	err = h.SubscriptionService.UpdateSubscription(subUUID, newPlanUUID, userUUID, "Payment completed")
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Subscription updated successfully",
 	})
 }
 

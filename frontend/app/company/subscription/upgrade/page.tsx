@@ -82,7 +82,14 @@ export default function UpgradeSubscriptionPage() {
       const data = await response.json()
 
       if (response.ok) {
-        router.push('/company/subscription?upgraded=true')
+        // Check if payment_url exists (need to pay via VNPay)
+        if (data.payment_url) {
+          // Redirect to VNPay payment gateway
+          window.location.href = data.payment_url
+        } else {
+          // No payment needed (e.g., downgrade or zero amount)
+          router.push('/company/subscription?upgraded=true')
+        }
       } else {
         setError(data.error || 'Upgrade failed')
       }
