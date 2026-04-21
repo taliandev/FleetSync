@@ -18,6 +18,14 @@ type ProductHandler struct {
 
 // GetProducts retrieves all products with optional filters
 func (h *ProductHandler) GetProducts(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	status := c.Query("status")
 	category := c.Query("category")
 	search := c.Query("search")
@@ -31,6 +39,13 @@ func (h *ProductHandler) GetProducts(c *gin.Context) {
 
 	args := []interface{}{}
 	argPos := 1
+
+	// Filter by company (NULL company_id means shared/global products)
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND (company_id = $%d OR company_id IS NULL)", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if status != "" {
 		query += fmt.Sprintf(" AND status = $%d", argPos)
@@ -115,15 +130,29 @@ func (h *ProductHandler) GetProduct(c *gin.Context) {
 
 // CreateProduct creates a new product
 func (h *ProductHandler) CreateProduct(c *gin.Context) {
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	var req models.CreateProductRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Check if code already exists
+	// Check if code already exists within company
 	var exists bool
-	err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM products WHERE code = $1)", req.Code).Scan(&exists)
+	err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM products WHERE code = $1 AND (company_id = $2 OR company_id IS NULL))", 
+		req.Code, *userCompanyID).Scan(&exists)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Lỗi kiểm tra mã sản phẩm"})
 		return
@@ -134,14 +163,14 @@ func (h *ProductHandler) CreateProduct(c *gin.Context) {
 	}
 
 	query := `
-		INSERT INTO products (name, code, description, category, unit, unit_price, min_stock_level, max_stock_level, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')
+		INSERT INTO products (company_id, name, code, description, category, unit, unit_price, min_stock_level, max_stock_level, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active')
 		RETURNING id, name, code, description, category, unit, unit_price, min_stock_level, max_stock_level, status, created_at, updated_at
 	`
 
 	var product models.Product
 	err = h.DB.QueryRow(query,
-		req.Name, req.Code, req.Description, req.Category, req.Unit,
+		*userCompanyID, req.Name, req.Code, req.Description, req.Category, req.Unit,
 		req.UnitPrice, req.MinStockLevel, req.MaxStockLevel,
 	).Scan(
 		&product.ID, &product.Name, &product.Code, &product.Description,

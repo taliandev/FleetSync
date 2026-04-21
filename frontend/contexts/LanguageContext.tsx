@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useState, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 
 type Language = 'en' | 'vi'
 
@@ -43,7 +43,7 @@ const translations = {
     'pain.2.title': 'Drowning in Paperwork',
     'pain.2.desc': 'Spreadsheets, sticky notes, and manual logs eating your day. Your team spends hours on data entry instead of growing the business. One mistake costs thousands.',
     'pain.3.title': 'Burning Money on Fuel',
-    'pain.3.desc': 'Drivers taking scenic routes. No fuel tracking. No route optimization. Watch your profit margins evaporate with every unnecessary kilometer and wasted liter.',
+    'pain.3.desc': 'Drivers taking scenic routes. No fuel tracking. No smart routing. Watch your profit margins evaporate with every unnecessary kilometer and wasted liter.',
     'pain.4.title': 'Communication Chaos',
     'pain.4.desc': 'Drivers unreachable. Managers guessing. Customers calling angry. Your logistics operation runs on hope and prayer instead of data and coordination.',
     'pain.5.title': 'Incidents Go Unnoticed',
@@ -58,7 +58,7 @@ const translations = {
     'solution.1.title': 'Real-Time GPS',
     'solution.1.desc': 'Track every vehicle, every second',
     'solution.2.title': 'Smart Routing',
-    'solution.2.desc': 'AI-powered route optimization',
+    'solution.2.desc': 'Intelligent route planning with real-time traffic data',
     'solution.3.title': 'Live Dashboard',
     'solution.3.desc': 'Complete fleet visibility',
     'solution.4.title': 'Auto Reports',
@@ -218,7 +218,7 @@ const translations = {
     'footer.product': 'Product',
     'footer.company': 'Company',
     'footer.support': 'Support',
-    'footer.copyright': '2024 SLog. All rights reserved.',
+    'footer.copyright': '2026 SLog. All rights reserved.',
     
     // Admin Dashboard
     'admin.title': 'Admin Dashboard',
@@ -257,6 +257,51 @@ const translations = {
     'nav.vehicle.status': 'Vehicle Status',
     'nav.drivers': 'Driver Performance',
     'nav.incidents': 'Incidents',
+    
+    // Signup Page
+    'signup.header.login': 'Already have an account?',
+    'signup.header.login.link': 'Login',
+    'signup.badge': '14-day free trial',
+    'signup.title': 'Start your journey',
+    'signup.subtitle': 'No credit card required. Cancel anytime. Full feature access.',
+    'signup.form.title': 'Create account',
+    'signup.form.company': 'Company name',
+    'signup.form.company.placeholder': 'e.g. ABC Company Ltd.',
+    'signup.form.fullname': 'Full name',
+    'signup.form.fullname.placeholder': 'John Doe',
+    'signup.form.phone': 'Phone number',
+    'signup.form.phone.placeholder': '+84 901 234 567',
+    'signup.form.email': 'Email',
+    'signup.form.email.placeholder': 'email@company.com',
+    'signup.form.password': 'Password',
+    'signup.form.password.placeholder': 'Minimum 8 characters',
+    'signup.form.confirm': 'Confirm password',
+    'signup.form.confirm.placeholder': 'Re-enter password',
+    'signup.form.submit': 'Start free trial',
+    'signup.form.submitting': 'Processing...',
+    'signup.form.terms': 'By signing up, you agree to our',
+    'signup.form.terms.link1': 'Terms of Service',
+    'signup.form.terms.and': 'and',
+    'signup.form.terms.link2': 'Privacy Policy',
+    'signup.error.mismatch': 'Passwords do not match',
+    'signup.error.length': 'Password must be at least 8 characters',
+    'signup.error.failed': 'An error occurred',
+    'signup.plan.title': 'Choose plan',
+    'signup.plan.month': '/month',
+    'signup.plan.includes': 'includes',
+    'signup.plan.trips': 'trips/month',
+    'signup.plan.unlimited': 'Unlimited',
+    'signup.plan.drivers': 'drivers',
+    'signup.plan.vehicles': 'vehicles',
+    'signup.plan.users': 'users',
+    'signup.plan.storage': 'storage',
+    'signup.benefits.title': 'Why choose FleetSync?',
+    'signup.benefits.security': 'Enterprise Security',
+    'signup.benefits.security.desc': 'End-to-end encryption, ISO 27001 compliant',
+    'signup.benefits.deploy': 'Quick Deployment',
+    'signup.benefits.deploy.desc': 'Ready to use in 5 minutes',
+    'signup.benefits.support': '24/7 Support',
+    'signup.benefits.support.desc': 'Expert team always available',
   },
   vi: {
     // Header
@@ -465,7 +510,7 @@ const translations = {
     'footer.product': 'Sản phẩm',
     'footer.company': 'Công ty',
     'footer.support': 'Hỗ trợ',
-    'footer.copyright': '2024 SLog. Bảo lưu mọi quyền.',
+    'footer.copyright': '2026 FleetSync. Bảo lưu mọi quyền.',
     
     // Admin Dashboard
     'admin.title': 'Quản trị hệ thống',
@@ -504,6 +549,51 @@ const translations = {
     'nav.vehicle.status': 'Trạng thái xe',
     'nav.drivers': 'Hiệu suất tài xế',
     'nav.incidents': 'Sự cố',
+    
+    // Signup Page
+    'signup.header.login': 'Đã có tài khoản?',
+    'signup.header.login.link': 'Đăng nhập',
+    'signup.badge': 'Dùng thử 14 ngày miễn phí',
+    'signup.title': 'Bắt đầu hành trình của bạn',
+    'signup.subtitle': 'Không cần thẻ tín dụng. Hủy bất cứ lúc nào. Trải nghiệm đầy đủ tính năng.',
+    'signup.form.title': 'Tạo tài khoản',
+    'signup.form.company': 'Tên công ty',
+    'signup.form.company.placeholder': 'VD: Công ty TNHH ABC',
+    'signup.form.fullname': 'Họ và tên',
+    'signup.form.fullname.placeholder': 'Nguyễn Văn A',
+    'signup.form.phone': 'Số điện thoại',
+    'signup.form.phone.placeholder': '+84 901 234 567',
+    'signup.form.email': 'Email',
+    'signup.form.email.placeholder': 'email@company.com',
+    'signup.form.password': 'Mật khẩu',
+    'signup.form.password.placeholder': 'Tối thiểu 8 ký tự',
+    'signup.form.confirm': 'Xác nhận mật khẩu',
+    'signup.form.confirm.placeholder': 'Nhập lại mật khẩu',
+    'signup.form.submit': 'Bắt đầu dùng thử miễn phí',
+    'signup.form.submitting': 'Đang xử lý...',
+    'signup.form.terms': 'Bằng cách đăng ký, bạn đồng ý với',
+    'signup.form.terms.link1': 'Điều khoản dịch vụ',
+    'signup.form.terms.and': 'và',
+    'signup.form.terms.link2': 'Chính sách bảo mật',
+    'signup.error.mismatch': 'Mật khẩu không khớp',
+    'signup.error.length': 'Mật khẩu phải có ít nhất 8 ký tự',
+    'signup.error.failed': 'Đã có lỗi xảy ra',
+    'signup.plan.title': 'Chọn gói dịch vụ',
+    'signup.plan.month': '/tháng',
+    'signup.plan.includes': 'bao gồm',
+    'signup.plan.trips': 'chuyến/tháng',
+    'signup.plan.unlimited': 'Không giới hạn',
+    'signup.plan.drivers': 'tài xế',
+    'signup.plan.vehicles': 'xe',
+    'signup.plan.users': 'người dùng',
+    'signup.plan.storage': 'lưu trữ',
+    'signup.benefits.title': 'Tại sao chọn FleetSync?',
+    'signup.benefits.security': 'Bảo mật cao cấp',
+    'signup.benefits.security.desc': 'Mã hóa end-to-end, tuân thủ ISO 27001',
+    'signup.benefits.deploy': 'Triển khai nhanh',
+    'signup.benefits.deploy.desc': 'Sẵn sàng sử dụng trong 5 phút',
+    'signup.benefits.support': 'Hỗ trợ 24/7',
+    'signup.benefits.support.desc': 'Đội ngũ chuyên gia luôn sẵn sàng',
   }
 }
 
@@ -512,12 +602,26 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>('en')
 
+  // Load language from localStorage on mount
+  useEffect(() => {
+    const savedLanguage = localStorage.getItem('fleetsync-language') as Language
+    if (savedLanguage && (savedLanguage === 'en' || savedLanguage === 'vi')) {
+      setLanguage(savedLanguage)
+    }
+  }, [])
+
+  // Save language to localStorage when it changes
+  const handleSetLanguage = (lang: Language) => {
+    setLanguage(lang)
+    localStorage.setItem('fleetsync-language', lang)
+  }
+
   const t = (key: string): string => {
     return translations[language][key as keyof typeof translations['en']] || key
   }
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage: handleSetLanguage, t }}>
       {children}
     </LanguageContext.Provider>
   )

@@ -24,7 +24,7 @@ export default function VehicleGridView({ vehicles, getStatusBadge }: VehicleGri
       {vehicles.map((vehicle) => (
         <div
           key={vehicle.id}
-          onClick={() => router.push(`/manager/vehicles/${vehicle.id}`)}
+          onClick={() => router.push(`/company/vehicles/${vehicle.id}`)}
           className="group bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 rounded-xl p-6 hover:border-blue-500 dark:hover:border-blue-400 hover:shadow-lg transition-all cursor-pointer"
         >
           {/* Header */}

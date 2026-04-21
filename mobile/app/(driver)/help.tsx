@@ -85,7 +85,7 @@ export default function HelpScreen() {
 					<ThemedText style={styles.contactTitle}>Cần thêm hỗ trợ?</ThemedText>
 					<ThemedText style={styles.contactText}>
 						Liên hệ với chúng tôi qua:{'\n'}
-						Email: support@slog.com{'\n'}
+						Email: support@fleetsync.com{'\n'}
 						Hotline: 1900 xxxx
 					</ThemedText>
 				</View>

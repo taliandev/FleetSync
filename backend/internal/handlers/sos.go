@@ -66,18 +66,29 @@ func (h *SOSHandler) CreateSOS(c *gin.Context) {
 		"severity": severity,
 	}, nil)
 
-	// Get driver name for notification
+	// Get driver name and company for notification
 	var driverName string
-	h.DB.QueryRow("SELECT full_name FROM users WHERE id = $1", driverID).Scan(&driverName)
+	var driverCompanyID *uuid.UUID
+	h.DB.QueryRow("SELECT full_name, company_id FROM users WHERE id = $1", driverID).Scan(&driverName, &driverCompanyID)
 
-	// Create notifications for all managers and admins
+	// Create notifications for managers and dispatchers in the same company
 	notificationTitle := "🚨 Emergency SOS Alert"
 	notificationMessage := fmt.Sprintf("%s has sent an emergency SOS alert (%s - %s)", 
 		driverName, req.SOSType, severity)
 	
-	// Get all managers and admins
-	managerQuery := `SELECT id FROM users WHERE role IN ('manager', 'admin') AND status = 'active'`
-	rows, err := h.DB.Query(managerQuery)
+	// Get managers, dispatchers, and company admins from the same company
+	managerQuery := `
+		SELECT id FROM users 
+		WHERE role IN ('manager', 'dispatcher', 'company_admin', 'admin') 
+		AND status = 'active'
+	`
+	args := []interface{}{}
+	if driverCompanyID != nil {
+		managerQuery += ` AND (company_id = $1 OR role = 'admin')`
+		args = append(args, *driverCompanyID)
+	}
+	
+	rows, err := h.DB.Query(managerQuery, args...)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -101,16 +112,35 @@ func (h *SOSHandler) CreateSOS(c *gin.Context) {
 
 // GetActiveSOS returns all active SOS alerts
 func (h *SOSHandler) GetActiveSOS(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
 	query := `
 		SELECT 
-			id, driver_id, driver_name, driver_phone, driver_avatar, trip_id,
-			latitude, longitude, accuracy, speed, sos_type, severity, status,
-			impact_g_force, driver_note, acknowledged_at, acknowledged_by,
-			acknowledged_by_name, created_at, updated_at, seconds_elapsed
-		FROM active_sos_view
+			s.id, s.driver_id, s.driver_name, s.driver_phone, s.driver_avatar, s.trip_id,
+			s.latitude, s.longitude, s.accuracy, s.speed, s.sos_type, s.severity, s.status,
+			s.impact_g_force, s.driver_note, s.acknowledged_at, s.acknowledged_by,
+			s.acknowledged_by_name, s.created_at, s.updated_at, s.seconds_elapsed
+		FROM active_sos_view s
+		WHERE 1=1
 	`
+	
+	args := []interface{}{}
+	argPos := 1
+	
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND s.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
-	rows, err := h.DB.Query(query)
+	rows, err := h.DB.Query(query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch SOS alerts"})
 		return
@@ -138,6 +168,14 @@ func (h *SOSHandler) GetActiveSOS(c *gin.Context) {
 
 // GetSOSHistory returns SOS history with filters
 func (h *SOSHandler) GetSOSHistory(c *gin.Context) {
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+	
 	driverID := c.Query("driver_id")
 	status := c.Query("status")
 	limit := c.DefaultQuery("limit", "50")
@@ -153,20 +191,27 @@ func (h *SOSHandler) GetSOSHistory(c *gin.Context) {
 	`
 	args := []interface{}{}
 	argPos := 1
+	
+	// Filter by company for company isolation
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND u.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
 
 	if driverID != "" {
-		query += ` AND s.driver_id = $` + string(rune(argPos+'0'))
+		query += fmt.Sprintf(" AND s.driver_id = $%d", argPos)
 		args = append(args, driverID)
 		argPos++
 	}
 
 	if status != "" {
-		query += ` AND s.status = $` + string(rune(argPos+'0'))
+		query += fmt.Sprintf(" AND s.status = $%d", argPos)
 		args = append(args, status)
 		argPos++
 	}
 
-	query += ` ORDER BY s.created_at DESC LIMIT $` + string(rune(argPos+'0'))
+	query += fmt.Sprintf(" ORDER BY s.created_at DESC LIMIT $%d", argPos)
 	args = append(args, limit)
 
 	rows, err := h.DB.Query(query, args...)
@@ -179,22 +224,22 @@ func (h *SOSHandler) GetSOSHistory(c *gin.Context) {
 	var sosList []map[string]interface{}
 	for rows.Next() {
 		var sos map[string]interface{}
-		var id, driverID, tripID, lat, lng, sosType, severity, status, createdAt, resolvedAt, driverName interface{}
+		var id, driverIDVar, tripID, lat, lng, sosType, severity, statusVar, createdAt, resolvedAt, driverName interface{}
 		
-		err := rows.Scan(&id, &driverID, &tripID, &lat, &lng, &sosType, &severity, &status, &createdAt, &resolvedAt, &driverName)
+		err := rows.Scan(&id, &driverIDVar, &tripID, &lat, &lng, &sosType, &severity, &statusVar, &createdAt, &resolvedAt, &driverName)
 		if err != nil {
 			continue
 		}
 
 		sos = map[string]interface{}{
 			"id":          id,
-			"driver_id":   driverID,
+			"driver_id":   driverIDVar,
 			"trip_id":     tripID,
 			"latitude":    lat,
 			"longitude":   lng,
 			"sos_type":    sosType,
 			"severity":    severity,
-			"status":      status,
+			"status":      statusVar,
 			"created_at":  createdAt,
 			"resolved_at": resolvedAt,
 			"driver_name": driverName,
@@ -208,21 +253,39 @@ func (h *SOSHandler) GetSOSHistory(c *gin.Context) {
 // GetSOSDetail returns detailed information about a specific SOS
 func (h *SOSHandler) GetSOSDetail(c *gin.Context) {
 	sosID := c.Param("id")
+	
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	userRole := c.GetString("userRole")
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
 
 	var sos models.EmergencySOS
 	var mediaURLs pq.StringArray
 
 	query := `
 		SELECT 
-			id, driver_id, trip_id, latitude, longitude, accuracy, altitude, speed, heading,
-			sos_type, severity, status, impact_g_force, speed_change,
-			acknowledged_at, acknowledged_by, responded_at, responded_by, resolved_at, resolved_by,
-			driver_note, responder_note, media_urls, created_at, updated_at
-		FROM emergency_sos
-		WHERE id = $1
+			s.id, s.driver_id, s.trip_id, s.latitude, s.longitude, s.accuracy, s.altitude, s.speed, s.heading,
+			s.sos_type, s.severity, s.status, s.impact_g_force, s.speed_change,
+			s.acknowledged_at, s.acknowledged_by, s.responded_at, s.responded_by, s.resolved_at, s.resolved_by,
+			s.driver_note, s.responder_note, s.media_urls, s.created_at, s.updated_at
+		FROM emergency_sos s
+		JOIN users u ON s.driver_id = u.id
+		WHERE s.id = $1
 	`
+	
+	args := []interface{}{sosID}
+	
+	// Add company filter for non-admin users
+	if userRole != "admin" && userCompanyID != nil {
+		query += " AND u.company_id = $2"
+		args = append(args, *userCompanyID)
+	}
 
-	err := h.DB.QueryRow(query, sosID).Scan(
+	err := h.DB.QueryRow(query, args...).Scan(
 		&sos.ID, &sos.DriverID, &sos.TripID, &sos.Latitude, &sos.Longitude,
 		&sos.Accuracy, &sos.Altitude, &sos.Speed, &sos.Heading,
 		&sos.SOSType, &sos.Severity, &sos.Status, &sos.ImpactGForce, &sos.SpeedChange,
@@ -315,16 +378,16 @@ func (h *SOSHandler) UpdateSOSStatus(c *gin.Context) {
 	argPos := 4
 
 	if req.Status == models.SOSStatusResponding {
-		query += `, responded_at = $` + string(rune(argPos+'0')) + `, responded_by = $` + string(rune(argPos+'1'))
+		query += fmt.Sprintf(", responded_at = $%d, responded_by = $%d", argPos, argPos+1)
 		args = append(args, now, responderID)
 		argPos += 2
 	} else if req.Status == models.SOSStatusResolved || req.Status == models.SOSStatusFalseAlarm {
-		query += `, resolved_at = $` + string(rune(argPos+'0')) + `, resolved_by = $` + string(rune(argPos+'1'))
+		query += fmt.Sprintf(", resolved_at = $%d, resolved_by = $%d", argPos, argPos+1)
 		args = append(args, now, responderID)
 		argPos += 2
 	}
 
-	query += ` WHERE id = $` + string(rune(argPos+'0'))
+	query += fmt.Sprintf(" WHERE id = $%d", argPos)
 	args = append(args, sosID)
 
 	_, err := h.DB.Exec(query, args...)

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getUsers, createUser, updateUser, deleteUser } from '@/lib/api'
+import { getUsers, createUser, updateUser, deleteUser, getCompanies, getWarehouses } from '@/lib/api'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
 
@@ -18,6 +18,8 @@ interface User {
 export default function UsersPage() {
   const { toasts, removeToast, success, error: showError } = useToast()
   const [users, setUsers] = useState<User[]>([])
+  const [companies, setCompanies] = useState<any[]>([])
+  const [warehouses, setWarehouses] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
@@ -26,14 +28,37 @@ export default function UsersPage() {
     password: '',
     full_name: '',
     phone: '',
-    role: 'driver' as 'admin' | 'manager' | 'driver',
+    role: 'driver' as 'admin' | 'manager' | 'driver' | 'company_admin' | 'dispatcher' | 'warehouse_manager',
+    company_id: '',
+    warehouse_id: '',
+    warehouse_ids: [] as string[],
   })
   const [searchTerm, setSearchTerm] = useState('')
   const [filterRole, setFilterRole] = useState<string>('all')
 
   useEffect(() => {
     loadUsers()
+    loadCompanies()
+    loadWarehouses()
   }, [])
+
+  const loadCompanies = async () => {
+    try {
+      const data = await getCompanies()
+      setCompanies(data || [])
+    } catch (error) {
+      console.error('Failed to load companies:', error)
+    }
+  }
+
+  const loadWarehouses = async () => {
+    try {
+      const data = await getWarehouses()
+      setWarehouses(data || [])
+    } catch (error) {
+      console.error('Failed to load warehouses:', error)
+    }
+  }
 
   const loadUsers = async () => {
     try {
@@ -49,7 +74,16 @@ export default function UsersPage() {
 
   const handleCreate = () => {
     setEditingUser(null)
-    setFormData({ email: '', password: '', full_name: '', phone: '', role: 'driver' })
+    setFormData({ 
+      email: '', 
+      password: '', 
+      full_name: '', 
+      phone: '', 
+      role: 'driver',
+      company_id: '',
+      warehouse_id: '',
+      warehouse_ids: []
+    })
     setShowModal(true)
   }
 
@@ -60,13 +94,23 @@ export default function UsersPage() {
       password: '',
       full_name: user.full_name,
       phone: user.phone || '',
-      role: user.role as 'admin' | 'manager' | 'driver',
+      role: user.role as 'admin' | 'manager' | 'driver' | 'company_admin' | 'dispatcher' | 'warehouse_manager',
+      company_id: '',
+      warehouse_id: '',
+      warehouse_ids: []
     })
     setShowModal(true)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Validate: Manager must have warehouse_id
+    if (!editingUser && formData.role === 'manager' && !formData.warehouse_id) {
+      showError('Manager phải được gán vào một kho')
+      return
+    }
+    
     try {
       if (editingUser) {
         await updateUser(editingUser.id, {
@@ -76,7 +120,26 @@ export default function UsersPage() {
         })
         success('Cập nhật người dùng thành công')
       } else {
-        await createUser(formData)
+        // Prepare data for creation
+        const userData: any = {
+          email: formData.email,
+          password: formData.password,
+          full_name: formData.full_name,
+          phone: formData.phone,
+          role: formData.role,
+        }
+        
+        // Add company_id if selected
+        if (formData.company_id) {
+          userData.company_id = formData.company_id
+        }
+        
+        // Add warehouse_id for manager role
+        if (formData.role === 'manager' && formData.warehouse_id) {
+          userData.warehouse_id = formData.warehouse_id
+        }
+        
+        await createUser(userData)
         success('Tạo người dùng mới thành công')
       }
       setShowModal(false)
@@ -100,12 +163,23 @@ export default function UsersPage() {
   const getRoleBadge = (role: string) => {
     const colors = {
       admin: 'bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-400',
+      company_admin: 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-400',
       manager: 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400',
+      dispatcher: 'bg-cyan-100 dark:bg-cyan-900/30 text-cyan-800 dark:text-cyan-400',
+      warehouse_manager: 'bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-400',
       driver: 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400',
+    }
+    const labels = {
+      admin: 'ADMIN',
+      company_admin: 'COMPANY ADMIN',
+      manager: 'MANAGER',
+      dispatcher: 'DISPATCHER',
+      warehouse_manager: 'WAREHOUSE MGR',
+      driver: 'DRIVER',
     }
     return (
       <span className={`px-3 py-1 rounded-full text-xs font-semibold ${colors[role as keyof typeof colors] || ''}`}>
-        {role.toUpperCase()}
+        {labels[role as keyof typeof labels] || role.toUpperCase()}
       </span>
     )
   }
@@ -162,6 +236,9 @@ export default function UsersPage() {
               <option value="admin">Admin</option>
               <option value="manager">Manager</option>
               <option value="driver">Driver</option>
+              <option value="company_admin">Company Admin</option>
+              <option value="dispatcher">Dispatcher</option>
+              <option value="warehouse_manager">Warehouse Manager</option>
             </select>
           </div>
         </div>
@@ -268,7 +345,10 @@ export default function UsersPage() {
           <span>Tổng số: {filteredUsers.length} người dùng</span>
           <span>
             Admin: {users.filter(u => u.role === 'admin').length} • 
+            Company Admin: {users.filter(u => u.role === 'company_admin').length} • 
             Manager: {users.filter(u => u.role === 'manager').length} • 
+            Dispatcher: {users.filter(u => u.role === 'dispatcher').length} • 
+            Warehouse Mgr: {users.filter(u => u.role === 'warehouse_manager').length} • 
             Driver: {users.filter(u => u.role === 'driver').length}
           </span>
         </div>
@@ -338,15 +418,75 @@ export default function UsersPage() {
                 </label>
                 <select
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any, warehouse_id: '' })}
                   required
-                  className="w-full px-4 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="driver">Driver</option>
+                  <option value="dispatcher">Dispatcher</option>
+                  <option value="warehouse_manager">Warehouse Manager</option>
                   <option value="manager">Manager</option>
+                  <option value="company_admin">Company Admin</option>
                   <option value="admin">Admin</option>
                 </select>
               </div>
+              
+              {/* Company selection - for company_admin, dispatcher, warehouse_manager, manager */}
+              {(formData.role === 'company_admin' || formData.role === 'dispatcher' || formData.role === 'warehouse_manager' || formData.role === 'manager') && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Công ty {(formData.role === 'company_admin' || formData.role === 'manager') && <span className="text-red-500">*</span>}
+                  </label>
+                  <select
+                    value={formData.company_id}
+                    onChange={(e) => setFormData({ ...formData, company_id: e.target.value, warehouse_id: '' })}
+                    required={formData.role === 'company_admin' || formData.role === 'manager'}
+                    className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Chọn công ty --</option>
+                    {companies.map((company) => (
+                      <option key={company.id} value={company.id}>
+                        {company.name} ({company.code})
+                      </option>
+                    ))}
+                  </select>
+                  {companies.length === 0 && (
+                    <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                      Chưa có công ty nào. Vui lòng tạo công ty trước.
+                    </p>
+                  )}
+                </div>
+              )}
+              
+              {/* Warehouse selection - only for manager role */}
+              {!editingUser && formData.role === 'manager' && formData.company_id && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Kho quản lý <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={formData.warehouse_id}
+                    onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
+                    required
+                    className="w-full px-4 py-2 bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-white/10 rounded-lg text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Chọn kho --</option>
+                    {warehouses
+                      .filter(w => w.company_id === formData.company_id)
+                      .map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.name} ({warehouse.code})
+                        </option>
+                      ))}
+                  </select>
+                  {warehouses.filter(w => w.company_id === formData.company_id).length === 0 && (
+                    <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                      Công ty này chưa có kho nào. Vui lòng tạo kho trước.
+                    </p>
+                  )}
+                </div>
+              )}
+              
               <div className="flex gap-3 pt-4">
                 <button
                   type="submit"

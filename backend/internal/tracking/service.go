@@ -59,16 +59,17 @@ func NewService(db *sql.DB, redis *redis.Client) *Service {
 	return svc
 }
 
-// Close shuts down the service.
+// Close shuts down the service gracefully.
+// Note: Does not close Redis client - that's managed by main.go
 func (s *Service) Close() error {
 	if s.cancelFunc != nil {
 		s.cancelFunc()
 	}
 	close(s.persistCh)
 	s.hub.Shutdown()
-	if s.redis != nil {
-		return s.redis.Close()
-	}
+	
+	// Redis client is shared and managed by main.go
+	// Do not close it here
 	return nil
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
-import { getSettings, updateSettings } from '@/lib/api'
+import { getSettings, updateSettings, getLastBackup, createBackup, Backup } from '@/lib/api'
 
 interface Setting {
   id: string
@@ -20,9 +20,12 @@ export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<Setting[]>([])
   const [loading, setLoading] = useState(true)
   const [formData, setFormData] = useState<Record<string, string>>({})
+  const [lastBackup, setLastBackup] = useState<Backup | null>(null)
+  const [isCreatingBackup, setIsCreatingBackup] = useState(false)
 
   useEffect(() => {
     loadSettings()
+    loadLastBackup()
   }, [])
 
   const loadSettings = async () => {
@@ -41,6 +44,29 @@ export default function AdminSettingsPage() {
       showError('Không thể tải cài đặt')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadLastBackup = async () => {
+    try {
+      const data = await getLastBackup()
+      setLastBackup(data.last_backup)
+    } catch (error) {
+      console.error('Failed to load last backup:', error)
+    }
+  }
+
+  const handleCreateBackup = async () => {
+    setIsCreatingBackup(true)
+    try {
+      const result = await createBackup()
+      success(`Backup created successfully (${result.file_size_mb.toFixed(2)} MB)`)
+      loadLastBackup()
+    } catch (error: any) {
+      console.error('Failed to create backup:', error)
+      showError(error.response?.data?.error || 'Failed to create backup')
+    } finally {
+      setIsCreatingBackup(false)
     }
   }
 
@@ -232,30 +258,76 @@ export default function AdminSettingsPage() {
                 <h3 className="text-lg font-semibold text-black dark:text-white mb-4">Integrations</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {[
-                    { name: 'Google Maps API', status: 'Connected', icon: '🗺️' },
-                    { name: 'SMS Gateway', status: 'Not Connected', icon: '📱' },
-                    { name: 'Email Service', status: 'Connected', icon: '📧' },
-                    { name: 'Payment Gateway', status: 'Not Connected', icon: '💳' },
-                  ].map((integration, i) => (
-                    <div key={i} className="p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
-                      <div className="flex items-center gap-3 mb-3">
-                        <span className="text-2xl">{integration.icon}</span>
-                        <div className="flex-1">
-                          <p className="text-sm font-medium text-black dark:text-white">{integration.name}</p>
-                          <p className={`text-xs ${
-                            integration.status === 'Connected' 
-                              ? 'text-green-600 dark:text-green-400' 
-                              : 'text-gray-500 dark:text-gray-400'
-                          }`}>
-                            {integration.status}
-                          </p>
+                    { 
+                      name: 'Google Maps API', 
+                      icon: '🗺️',
+                      settingKey: 'google_maps_api_key',
+                      checkType: 'string' // Connected if not empty
+                    },
+                    { 
+                      name: 'SMS Gateway', 
+                      icon: '📱',
+                      settingKey: 'sms_gateway_enabled',
+                      checkType: 'boolean' // Connected if true
+                    },
+                    { 
+                      name: 'Email Service', 
+                      icon: '📧',
+                      settingKey: 'email_service_enabled',
+                      checkType: 'boolean'
+                    },
+                    { 
+                      name: 'Payment Gateway', 
+                      icon: '💳',
+                      settingKey: 'payment_gateway_enabled',
+                      checkType: 'boolean'
+                    },
+                  ].map((integration, i) => {
+                    const settingValue = formData[integration.settingKey] || ''
+                    const isConnected = integration.checkType === 'boolean' 
+                      ? settingValue === 'true'
+                      : settingValue.length > 0
+                    
+                    return (
+                      <div key={i} className="p-4 bg-gray-50 dark:bg-white/5 rounded-lg">
+                        <div className="flex items-center gap-3 mb-3">
+                          <span className="text-2xl">{integration.icon}</span>
+                          <div className="flex-1">
+                            <p className="text-sm font-medium text-black dark:text-white">{integration.name}</p>
+                            <p className={`text-xs ${
+                              isConnected
+                                ? 'text-green-600 dark:text-green-400' 
+                                : 'text-gray-500 dark:text-gray-400'
+                            }`}>
+                              {isConnected ? 'Connected' : 'Not Connected'}
+                            </p>
+                          </div>
                         </div>
+                        {integration.checkType === 'string' ? (
+                          <input
+                            type="text"
+                            value={settingValue}
+                            onChange={(e) => handleInputChange(integration.settingKey, e.target.value)}
+                            placeholder="Enter API key"
+                            className="w-full px-4 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 text-black dark:text-white text-sm rounded-lg"
+                          />
+                        ) : (
+                          <label className="relative inline-flex items-center cursor-pointer w-full">
+                            <input
+                              type="checkbox"
+                              checked={settingValue === 'true'}
+                              onChange={() => handleToggle(integration.settingKey)}
+                              className="sr-only peer"
+                            />
+                            <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
+                            <span className="ml-3 text-sm text-gray-700 dark:text-gray-300">
+                              {settingValue === 'true' ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </label>
+                        )}
                       </div>
-                      <button className="w-full px-4 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-white/10 text-black dark:text-white text-sm rounded-lg hover:bg-gray-50 dark:hover:bg-white/5">
-                        {integration.status === 'Connected' ? 'Configure' : 'Connect'}
-                      </button>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -269,19 +341,51 @@ export default function AdminSettingsPage() {
                           <svg className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                           </svg>
-                          <div>
+                          <div className="flex-1">
                             <p className="text-sm font-medium text-blue-900 dark:text-blue-300">Last Backup</p>
                             <p className="text-xs text-blue-700 dark:text-blue-400 mt-1">
-                              November 19, 2025 at 2:30 AM
+                              {lastBackup && lastBackup.completed_at
+                                ? new Date(lastBackup.completed_at).toLocaleString('vi-VN', {
+                                    year: 'numeric',
+                                    month: 'long',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })
+                                : 'No backup yet'}
                             </p>
+                            {lastBackup && lastBackup.file_size_bytes && (
+                              <p className="text-xs text-blue-600 dark:text-blue-500 mt-1">
+                                Size: {(lastBackup.file_size_bytes / 1024 / 1024).toFixed(2)} MB
+                                {lastBackup.duration_seconds && ` • Duration: ${lastBackup.duration_seconds.toFixed(1)}s`}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
                       <div className="flex gap-3">
-                        <button className="flex-1 px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium">
-                          Create Backup Now
+                        <button 
+                          onClick={handleCreateBackup}
+                          disabled={isCreatingBackup}
+                          className="flex-1 px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                          {isCreatingBackup ? (
+                            <span className="flex items-center justify-center gap-2">
+                              <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                              </svg>
+                              Creating Backup...
+                            </span>
+                          ) : (
+                            'Create Backup Now'
+                          )}
                         </button>
-                        <button className="flex-1 px-4 py-3 bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-300 dark:hover:bg-white/20">
+                        <button 
+                          disabled
+                          className="flex-1 px-4 py-3 bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-300 dark:hover:bg-white/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                          title="Restore functionality coming soon"
+                        >
                           Restore from Backup
                         </button>
                       </div>

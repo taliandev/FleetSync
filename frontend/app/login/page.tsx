@@ -20,18 +20,57 @@ export default function LoginPage() {
 
     try {
       const response = await login({ email, password })
-      setAuth(response.token, response.user)
-
-      if (response.user.role === 'admin') {
-        router.push('/admin')
-      } else if (response.user.role === 'manager') {
-        router.push('/manager')
-      } else {
-        setError('Driver must use mobile app')
+      console.log('[Login] Response:', { user: response.user })
+      
+      // Backend sets httpOnly cookie automatically
+      // Just store user info in store (no token)
+      setAuth(response.user)
+      
+      // Wait a bit for store to persist to localStorage
+      await new Promise(resolve => setTimeout(resolve, 100))
+      
+      // Determine redirect path based on role
+      let redirectPath = '/unauthorized'
+      
+      switch (response.user.role) {
+        case 'admin':
+          redirectPath = '/admin'
+          break
+        
+        case 'company_admin':
+          redirectPath = '/company'
+          break
+        
+        case 'dispatcher':
+          redirectPath = '/dispatch'
+          break
+        
+        case 'warehouse_manager':
+          redirectPath = '/warehouse'
+          break
+        
+        case 'manager':
+          redirectPath = '/manager'
+          break
+        
+        case 'driver':
+          setError('Drivers must use the mobile app to login')
+          setLoading(false)
+          return
+        
+        default:
+          setError(`Unknown role: ${response.user.role}. Please contact support.`)
+          setLoading(false)
+          return
       }
+      
+      // Use window.location.href for hard navigation to ensure middleware gets cookie
+      console.log('[Login] Redirecting to:', redirectPath)
+      window.location.href = redirectPath
+      
     } catch (err: any) {
+      console.error('[Login] Error:', err)
       setError(err.response?.data?.error || 'Login failed')
-    } finally {
       setLoading(false)
     }
   }
@@ -121,64 +160,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-white/10"></div>
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-zinc-900 px-2 text-gray-500">Quick Access</span>
-            </div>
-          </div>
-
-          {/* Demo accounts */}
-          <div className="space-y-2">
-            <button
-              onClick={() => {
-                setEmail('admin@slog.com')
-                setPassword('admin123')
-              }}
-              className="w-full p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-left transition-all group"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                </div>
-                <div className="flex-1">
-                  <div className="text-white font-medium">Admin Account</div>
-                  <div className="text-gray-500 text-sm font-mono">admin@slog.com</div>
-                </div>
-                <svg className="w-5 h-5 text-gray-600 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setEmail('manager@slog.com')
-                setPassword('manager123')
-              }}
-              className="w-full p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-left transition-all group"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                </div>
-                <div className="flex-1">
-                  <div className="text-white font-medium">Manager Account</div>
-                  <div className="text-gray-500 text-sm font-mono">manager@slog.com</div>
-                </div>
-                <svg className="w-5 h-5 text-gray-600 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </div>
-            </button>
-          </div>
         </div>
 
         {/* Footer */}

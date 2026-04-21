@@ -28,6 +28,19 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	driverID := userID.(uuid.UUID)
 
+	// Get company ID from context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Company ID không tồn tại"})
+		return
+	}
+
 	// Verify trip exists and belongs to driver
 	var tripDriverID uuid.UUID
 	err := h.DB.QueryRow("SELECT driver_id FROM trips WHERE id = $1", req.TripID).Scan(&tripDriverID)
@@ -54,10 +67,10 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 	locationJSON, _ := json.Marshal(req.Location)
 	photoURLsJSON, _ := json.Marshal(req.PhotoURLs)
 
-	// Insert incident
+	// Insert incident with company_id
 	query := `
-		INSERT INTO incidents (incident_code, trip_id, driver_id, incident_type, severity, location, description, photo_urls)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO incidents (incident_code, company_id, trip_id, driver_id, incident_type, severity, location, description, photo_urls)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, created_at
 	`
 
@@ -69,7 +82,7 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 	var incidentID uuid.UUID
 	var createdAt time.Time
 	err = h.DB.QueryRow(query,
-		incidentCode, req.TripID, driverID, req.IncidentType, severity, string(locationJSON), req.Description, string(photoURLsJSON),
+		incidentCode, *userCompanyID, req.TripID, driverID, req.IncidentType, severity, string(locationJSON), req.Description, string(photoURLsJSON),
 	).Scan(&incidentID, &createdAt)
 
 	if err != nil {
@@ -110,33 +123,48 @@ func (h *IncidentHandler) GetIncidents(c *gin.Context) {
 	tripID := c.Query("trip_id")
 	status := c.Query("status")
 
+	// Get company ID from context for company isolation
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
 	query := `
-		SELECT id, incident_code, trip_id, driver_id, incident_type, severity, location,
-		       description, photo_urls, status, resolved_by, resolved_at, resolution_notes,
-		       created_at, updated_at
-		FROM incidents
+		SELECT i.id, i.incident_code, i.trip_id, i.driver_id, i.incident_type, i.severity, i.location,
+		       i.description, i.photo_urls, i.status, i.resolved_by, i.resolved_at, i.resolution_notes,
+		       i.created_at, i.updated_at
+		FROM incidents i
 		WHERE 1=1
 	`
 
 	args := []interface{}{}
 	argPos := 1
 
+	// Company isolation filter - direct company_id check (no JOIN needed after migration)
+	if userCompanyID != nil {
+		query += fmt.Sprintf(" AND i.company_id = $%d", argPos)
+		args = append(args, *userCompanyID)
+		argPos++
+	}
+
 	if tripID != "" {
 		tripUUID, err := uuid.Parse(tripID)
 		if err == nil {
-			query += fmt.Sprintf(" AND trip_id = $%d", argPos)
+			query += fmt.Sprintf(" AND i.trip_id = $%d", argPos)
 			args = append(args, tripUUID)
 			argPos++
 		}
 	}
 
 	if status != "" {
-		query += fmt.Sprintf(" AND status = $%d", argPos)
+		query += fmt.Sprintf(" AND i.status = $%d", argPos)
 		args = append(args, status)
 		argPos++
 	}
 
-	query += " ORDER BY created_at DESC LIMIT 100"
+	query += " ORDER BY i.created_at DESC LIMIT 100"
 
 	rows, err := h.DB.Query(query, args...)
 	if err != nil {

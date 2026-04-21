@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { ThemedText } from './themed-text';
+import { VIETNAM_CENTER, ZOOM_LEVELS } from '@/lib/vietnam-map-config';
 
 type Location = {
 	latitude: number;
@@ -71,8 +72,8 @@ export function NavigationMap({
 			};
 		}
 		return {
-			latitude: 10.8231,
-			longitude: 106.6297,
+			latitude: VIETNAM_CENTER.latitude,
+			longitude: VIETNAM_CENTER.longitude,
 			latitudeDelta: 0.5,
 			longitudeDelta: 0.5,
 		};
@@ -95,6 +96,8 @@ export function NavigationMap({
 				showsCompass={true}
 				rotateEnabled={true}
 				pitchEnabled={true}
+				minZoomLevel={ZOOM_LEVELS.min}
+				maxZoomLevel={ZOOM_LEVELS.max}
 			>
 				{/* Origin Warehouse Marker */}
 				{validOrigin && (

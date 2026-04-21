@@ -1162,21 +1162,21 @@ func RunMigrations(db *sql.DB) error {
 		UNIQUE(message_id, user_id)
 	);
 	
-	-- Chat templates
-	CREATE TABLE IF NOT EXISTS chat_templates (
-		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-		user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-		
-		title VARCHAR(100) NOT NULL,
-		content TEXT NOT NULL,
-		category VARCHAR(50),
-		
-		is_global BOOLEAN DEFAULT false,
-		is_active BOOLEAN DEFAULT true,
-		
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);
+	-- Chat templates (OLD - will be recreated below with proper structure)
+	-- CREATE TABLE IF NOT EXISTS chat_templates (
+	-- 	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	-- 	user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+	-- 	
+	-- 	title VARCHAR(100) NOT NULL,
+	-- 	content TEXT NOT NULL,
+	-- 	category VARCHAR(50),
+	-- 	
+	-- 	is_global BOOLEAN DEFAULT false,
+	-- 	is_active BOOLEAN DEFAULT true,
+	-- 	
+	-- 	created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	-- 	updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	-- );
 	
 	-- Indexes
 	CREATE INDEX IF NOT EXISTS idx_chat_rooms_trip_id ON chat_rooms(trip_id);
@@ -1234,30 +1234,8 @@ func RunMigrations(db *sql.DB) error {
 		FOR EACH ROW
 		EXECUTE FUNCTION update_room_last_message();
 	
-	-- Insert default templates (only if none exist)
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Safe Driving Reminder', 'Please drive safely and follow traffic rules. Your safety is our priority.', 'safety', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Safe Driving Reminder');
-	
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Route Update', 'There is a route update for your trip. Please check the navigation for the new route.', 'navigation', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Route Update');
-	
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Delivery Confirmation', 'Please confirm when you have successfully delivered the goods to the destination.', 'delivery', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Delivery Confirmation');
-	
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Traffic Alert', 'Be aware of heavy traffic ahead. Consider taking an alternative route if possible.', 'navigation', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Traffic Alert');
-	
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Break Reminder', 'You have been driving for a while. Please take a break when it is safe to do so.', 'safety', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Break Reminder');
-	
-	INSERT INTO chat_templates (title, content, category, is_global, is_active)
-	SELECT 'Emergency Contact', 'If you need immediate assistance, please call our emergency hotline: 1900-xxxx', 'emergency', true, true
-	WHERE NOT EXISTS (SELECT 1 FROM chat_templates WHERE title = 'Emergency Contact');
+	-- Note: Default templates will be inserted in the chat templates migration below
+	-- This section is kept for reference but not executed
 
 	-- ============================================
 	-- Migration 017: POD (Proof of Delivery) System
@@ -1579,6 +1557,255 @@ func RunMigrations(db *sql.DB) error {
 	COMMENT ON COLUMN proof_of_delivery.sender_signature IS 'Digital signature from warehouse export staff at loading';
 	COMMENT ON COLUMN proof_of_delivery.driver_id_photo IS 'Driver ID photo when receiving cargo';
 	COMMENT ON COLUMN proof_of_delivery.driver_signature IS 'Driver signature when receiving cargo';
+
+	-- ============================================
+	-- Migration 017: Invoice OCR System
+	-- ============================================
+	
+	-- Fuel invoices table
+	CREATE TABLE IF NOT EXISTS fuel_invoices (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		fuel_record_id UUID REFERENCES fuel_records(id) ON DELETE CASCADE,
+		trip_id UUID REFERENCES trips(id),
+		
+		-- Image storage
+		image_url TEXT NOT NULL,
+		image_s3_key TEXT,
+		image_size INTEGER,
+		
+		-- OCR extracted data
+		invoice_number VARCHAR(100),
+		invoice_date DATE,
+		tax_code VARCHAR(50),
+		total_amount DECIMAL(12,2),
+		fuel_quantity DECIMAL(10,2),
+		unit_price DECIMAL(10,2),
+		
+		-- OCR metadata
+		ocr_confidence DECIMAL(3,2),
+		ocr_raw_text TEXT,
+		ocr_processed_at TIMESTAMP,
+		ocr_processing_time INTEGER,
+		
+		-- Verification
+		is_verified BOOLEAN DEFAULT FALSE,
+		verified_by UUID REFERENCES users(id),
+		verified_at TIMESTAMP,
+		verification_notes TEXT,
+		
+		-- Status workflow
+		status VARCHAR(20) DEFAULT 'pending' CHECK (status IN (
+			'pending', 'processing', 'extracted', 'verified', 'rejected', 'failed'
+		)),
+		
+		-- Error handling
+		error_message TEXT,
+		retry_count INTEGER DEFAULT 0,
+		
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_fuel_invoices_fuel_record ON fuel_invoices(fuel_record_id);
+	CREATE INDEX IF NOT EXISTS idx_fuel_invoices_trip ON fuel_invoices(trip_id);
+	CREATE INDEX IF NOT EXISTS idx_fuel_invoices_status ON fuel_invoices(status);
+	CREATE INDEX IF NOT EXISTS idx_fuel_invoices_verified ON fuel_invoices(is_verified);
+	CREATE INDEX IF NOT EXISTS idx_fuel_invoices_created ON fuel_invoices(created_at DESC);
+
+	-- Invoice verification history
+	CREATE TABLE IF NOT EXISTS invoice_verification_history (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		invoice_id UUID NOT NULL REFERENCES fuel_invoices(id) ON DELETE CASCADE,
+		user_id UUID NOT NULL REFERENCES users(id),
+		action VARCHAR(20) NOT NULL CHECK (action IN ('verify', 'reject', 'edit')),
+		field_name VARCHAR(50),
+		old_value TEXT,
+		new_value TEXT,
+		notes TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_invoice_history_invoice ON invoice_verification_history(invoice_id);
+	CREATE INDEX IF NOT EXISTS idx_invoice_history_user ON invoice_verification_history(user_id);
+
+	DROP TRIGGER IF EXISTS update_fuel_invoices_updated_at ON fuel_invoices;
+	CREATE TRIGGER update_fuel_invoices_updated_at 
+		BEFORE UPDATE ON fuel_invoices
+		FOR EACH ROW 
+		EXECUTE FUNCTION update_updated_at_column();
+
+	COMMENT ON TABLE fuel_invoices IS 'Stores fuel invoice images and OCR extracted data';
+	COMMENT ON COLUMN fuel_invoices.ocr_confidence IS 'OCR confidence score from 0.00 to 1.00';
+	COMMENT ON TABLE invoice_verification_history IS 'Audit trail for invoice verification changes';
+
+	-- ============================================
+	-- Migration 020: Chat Templates System
+	-- ============================================
+	
+	-- Drop old chat_templates if exists (from chat migration)
+	DROP TABLE IF EXISTS chat_templates CASCADE;
+	
+	-- Create new chat_templates table with proper structure
+	CREATE TABLE chat_templates (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		name VARCHAR(100) NOT NULL,
+		content TEXT NOT NULL,
+		category VARCHAR(50) NOT NULL CHECK (category IN ('confirmation', 'incident', 'request', 'notification', 'safety', 'delivery', 'general')),
+		variables JSONB DEFAULT '[]'::jsonb,
+		created_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		is_active BOOLEAN DEFAULT true,
+		usage_count INTEGER DEFAULT 0,
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	
+	-- Indexes for better query performance
+	CREATE INDEX idx_chat_templates_category ON chat_templates(category);
+	CREATE INDEX idx_chat_templates_created_by ON chat_templates(created_by);
+	CREATE INDEX idx_chat_templates_is_active ON chat_templates(is_active);
+	CREATE INDEX idx_chat_templates_usage_count ON chat_templates(usage_count DESC);
+	CREATE INDEX idx_chat_templates_name ON chat_templates(name);
+	
+	-- Full-text search index for name and content
+	CREATE INDEX idx_chat_templates_search ON chat_templates USING gin(to_tsvector('english', name || ' ' || content));
+	
+	-- Trigger for updated_at
+	DROP TRIGGER IF EXISTS update_chat_templates_updated_at ON chat_templates;
+	CREATE TRIGGER update_chat_templates_updated_at 
+		BEFORE UPDATE ON chat_templates
+		FOR EACH ROW 
+		EXECUTE FUNCTION update_updated_at_column();
+	
+	-- Comments
+	COMMENT ON TABLE chat_templates IS 'Chat message templates for quick replies';
+	COMMENT ON COLUMN chat_templates.name IS 'Template name/title';
+	COMMENT ON COLUMN chat_templates.content IS 'Template content with optional variables like {time}, {location}';
+	COMMENT ON COLUMN chat_templates.category IS 'Template category: confirmation, incident, request, notification, safety, delivery, general';
+	COMMENT ON COLUMN chat_templates.variables IS 'Array of variable names extracted from content';
+	COMMENT ON COLUMN chat_templates.created_by IS 'User who created this template (usually manager/admin)';
+	COMMENT ON COLUMN chat_templates.is_active IS 'Whether template is active and visible';
+	COMMENT ON COLUMN chat_templates.usage_count IS 'Number of times this template has been used';
+	
+	-- Insert default templates (only if admin user exists)
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Đã nhận thông tin',
+		'Đã nhận thông tin của bạn. Chúng tôi sẽ xử lý ngay.',
+		'confirmation',
+		'[]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Hỗ trợ đang đến',
+		'Xe cứu hộ đang trên đường đến vị trí của bạn. Dự kiến {time} phút nữa sẽ đến.',
+		'incident',
+		'["time"]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Cần thêm thông tin',
+		'Vui lòng cung cấp thêm thông tin về: {details}',
+		'request',
+		'["details"]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Chờ phê duyệt',
+		'Yêu cầu từ chối chuyến hàng của bạn đang chờ phê duyệt từ quản lý.',
+		'notification',
+		'[]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Đã giải quyết',
+		'Sự cố đã được giải quyết. Bạn có thể tiếp tục hành trình. Chúc bạn lái xe an toàn!',
+		'incident',
+		'[]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Nhắc nhở an toàn',
+		'Vui lòng lái xe cẩn thận và tuân thủ luật giao thông. Hãy nghỉ ngơi nếu cảm thấy mệt.',
+		'safety',
+		'[]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Xác nhận giao hàng',
+		'Đã nhận xác nhận giao hàng thành công tại {location}. Cảm ơn bạn!',
+		'delivery',
+		'["location"]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Đang xử lý yêu cầu',
+		'Yêu cầu của bạn đang được xử lý. Chúng tôi sẽ phản hồi trong vòng {time} phút.',
+		'notification',
+		'["time"]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Thay đổi lịch trình',
+		'Lịch trình chuyến hàng đã được thay đổi. Thời gian mới: {new_time}. Vui lòng xác nhận.',
+		'notification',
+		'["new_time"]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
+	
+	INSERT INTO chat_templates (name, content, category, variables, created_by, is_active, usage_count)
+	SELECT 
+		'Hoàn thành xuất sắc',
+		'Chúc mừng! Bạn đã hoàn thành chuyến hàng xuất sắc. Cảm ơn sự cống hiến của bạn!',
+		'general',
+		'[]'::jsonb,
+		id,
+		true,
+		0
+	FROM users WHERE role = 'admin' LIMIT 1
+	ON CONFLICT DO NOTHING;
 	`
 
 	_, err := db.Exec(migrationSQL)

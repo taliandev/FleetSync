@@ -136,8 +136,94 @@ func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
 	}
 
+	// ===== WMS INTEGRATION: Reduce inventory when loading cargo =====
+	fmt.Printf("[CreateLoadingPOD] Starting WMS integration for trip: %s\n", tripID)
+	
+	// Get trip cargo and origin warehouse
+	cargoRows, err := tx.Query(`
+		SELECT tc.product_id, tc.quantity, t.origin_warehouse_id
+		FROM trip_cargo tc
+		INNER JOIN trips t ON tc.trip_id = t.id
+		WHERE tc.trip_id = $1 AND tc.status IN ('planned', 'loaded')
+	`, tripID)
+	if err != nil {
+		fmt.Printf("[CreateLoadingPOD] ERROR: Failed to query cargo: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to query cargo"})
+		return
+	}
+	defer cargoRows.Close()
+
+	cargoCount := 0
+	for cargoRows.Next() {
+		var productID, originWarehouseID uuid.UUID
+		var quantity float64
+
+		if err := cargoRows.Scan(&productID, &quantity, &originWarehouseID); err != nil {
+			fmt.Printf("[CreateLoadingPOD] ERROR: Failed to scan cargo: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to scan cargo"})
+			return
+		}
+
+		cargoCount++
+		fmt.Printf("[CreateLoadingPOD] Processing cargo %d: product=%s, qty=%.0f\n", cargoCount, productID, quantity)
+
+		// 1. Reduce actual stock from origin warehouse (trừ quantity thực sự)
+		result, err := tx.Exec(`
+			UPDATE inventory_items
+			SET quantity = quantity - $1,
+			    reserved_quantity = GREATEST(0, reserved_quantity - $1),
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE warehouse_id = $2 AND product_id = $3
+		`, int(quantity), originWarehouseID, productID)
+		if err != nil {
+			fmt.Printf("[CreateLoadingPOD] ERROR: Failed to reduce inventory: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reduce inventory"})
+			return
+		}
+
+		rowsAffected, _ := result.RowsAffected()
+		if rowsAffected == 0 {
+			fmt.Printf("[CreateLoadingPOD] ERROR: No inventory found for product %s\n", productID)
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("No inventory found for product %s", productID)})
+			return
+		}
+		fmt.Printf("[CreateLoadingPOD] ✓ Reduced %d from origin warehouse\n", int(quantity))
+
+		// 2. Create stock movement OUT record
+		_, err = tx.Exec(`
+			INSERT INTO stock_movements (
+				id, warehouse_id, product_id, movement_type, quantity,
+				trip_id, reference_number, reason, created_by
+			) VALUES ($1, $2, $3, 'out', $4, $5, $6, $7, $8)
+		`, uuid.New(), originWarehouseID, productID, int(quantity),
+			tripID, fmt.Sprintf("POD-LOAD-%s", tripID.String()[:8]),
+			"Cargo loaded - POD created", userUUID)
+		if err != nil {
+			fmt.Printf("[CreateLoadingPOD] ERROR: Failed to create movement: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create stock movement"})
+			return
+		}
+		fmt.Printf("[CreateLoadingPOD] ✓ Created OUT movement record\n")
+
+		// 3. Update cargo status to 'loaded'
+		_, err = tx.Exec(`
+			UPDATE trip_cargo
+			SET status = 'loaded', loaded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+			WHERE trip_id = $1 AND product_id = $2
+		`, tripID, productID)
+		if err != nil {
+			fmt.Printf("[CreateLoadingPOD] ERROR: Failed to update cargo status: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update cargo status"})
+			return
+		}
+		fmt.Printf("[CreateLoadingPOD] ✓ Updated cargo status to 'loaded'\n")
+	}
+
+	fmt.Printf("[CreateLoadingPOD] ✅ WMS integration completed: %d cargo items processed\n", cargoCount)
+
 	// Commit transaction
 	if err := tx.Commit(); err != nil {
+		fmt.Printf("[CreateLoadingPOD] ERROR: Failed to commit: %v\n", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})
 		return
 	}

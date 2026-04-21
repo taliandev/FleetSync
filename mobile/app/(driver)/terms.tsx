@@ -19,7 +19,7 @@ export default function TermsScreen() {
 				<View style={styles.section}>
 					<ThemedText style={styles.sectionTitle}>1. Chấp nhận điều khoản</ThemedText>
 					<ThemedText style={styles.text}>
-						Bằng việc sử dụng ứng dụng SLog Driver, bạn đồng ý tuân thủ các điều khoản và điều kiện được nêu trong tài liệu này. Nếu bạn không đồng ý với bất kỳ điều khoản nào, vui lòng không sử dụng ứng dụng.
+						Bằng việc sử dụng ứng dụng FleetSync Driver, bạn đồng ý tuân thủ các điều khoản và điều kiện được nêu trong tài liệu này. Nếu bạn không đồng ý với bất kỳ điều khoản nào, vui lòng không sử dụng ứng dụng.
 					</ThemedText>
 				</View>
 
@@ -58,7 +58,7 @@ export default function TermsScreen() {
 					<ThemedText style={styles.sectionTitle}>6. Liên hệ</ThemedText>
 					<ThemedText style={styles.text}>
 						Nếu bạn có bất kỳ câu hỏi nào về các điều khoản này, vui lòng liên hệ:{'\n\n'}
-						Email: legal@slog.com{'\n'}
+						Email: legal@fleetsync.com{'\n'}
 						Địa chỉ: [Địa chỉ công ty]
 					</ThemedText>
 				</View>
