@@ -2,14 +2,15 @@
 
 import { Smartphone, MapPin, MessageCircle, AlertCircle, Fuel, Navigation, Clock, Gauge } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
+import AnimatedGrid from './AnimatedGrid'
 
 export default function DriverApp() {
   const { t } = useLanguage()
   
   return (
     <section className="py-32 bg-black text-white relative overflow-hidden">
-      {/* Grid background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:4rem_4rem]"></div>
+      {/* Animated Grid Background */}
+      <AnimatedGrid lineColor="rgba(59, 130, 246, 0.6)" opacity={0.7} />
       
       <div className="container mx-auto px-6 relative z-10">
         <div className="max-w-7xl mx-auto">
@@ -98,14 +99,20 @@ export default function DriverApp() {
 
                       {/* Actions */}
                       <div className="grid grid-cols-2 gap-2 pt-1">
-                        <button className="bg-gradient-to-r from-green-600 to-green-500 text-white rounded-xl py-2.5 text-sm font-semibold shadow-lg flex items-center justify-center gap-1">
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <button 
+                          className="bg-gradient-to-r from-green-600 to-green-500 text-white rounded-xl py-2.5 text-sm font-semibold shadow-lg flex items-center justify-center gap-1"
+                          aria-label="Hoàn thành chuyến đi"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                           </svg>
                           Hoàn thành
                         </button>
-                        <button className="bg-zinc-900 border border-zinc-700 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-1">
-                          <Fuel className="w-4 h-4" />
+                        <button 
+                          className="bg-zinc-900 border border-zinc-700 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-1"
+                          aria-label="Ghi nhận đổ xăng"
+                        >
+                          <Fuel className="w-4 h-4" aria-hidden="true" />
                           Đổ xăng
                         </button>
                       </div>

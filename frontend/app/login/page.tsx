@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/authStore'
 import { login } from '@/lib/api'
+import AnimatedGrid from '@/components/landing/AnimatedGrid'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -77,8 +78,11 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-black flex items-center justify-center p-6 relative overflow-hidden">
-      {/* Animated background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:4rem_4rem]"></div>
+      {/* Animated Circuit Background */}
+      <AnimatedGrid 
+        lineColor="rgba(59, 130, 246, 0.6)" 
+        opacity={0.7}
+      />
       
       {/* Gradient orbs */}
       <div className="absolute top-0 left-1/4 w-96 h-96 bg-white/5 rounded-full blur-3xl animate-blob"></div>
@@ -160,6 +164,15 @@ export default function LoginPage() {
             </button>
           </form>
 
+          {/* Sign up link */}
+          <div className="mt-6 pt-6 border-t border-white/10">
+            <p className="text-center text-sm text-gray-500">
+              Don't have an account?{' '}
+              <a href="/signup" className="text-white hover:underline font-medium">
+                Sign up
+              </a>
+            </p>
+          </div>
         </div>
 
         {/* Footer */}

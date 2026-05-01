@@ -59,9 +59,17 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
 
   // Initialize map
   useEffect(() => {
-    if (typeof window === 'undefined' || mapRef.current) return
+    console.log('[LiveTrackingMap] Initialize map effect')
+    if (typeof window === 'undefined' || mapRef.current) {
+      console.log('[LiveTrackingMap] Skip init - window undefined or map exists')
+      return
+    }
+
+    // Set mounted flag
+    isMountedRef.current = true
 
     try {
+      console.log('[LiveTrackingMap] Creating map...')
       const map = L.map('live-tracking-map', {
         zoomControl: true,
         attributionControl: true,
@@ -75,14 +83,16 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
       }).addTo(map)
 
       mapRef.current = map
+      console.log('[LiveTrackingMap] Map created successfully')
       setMapReady(true)
       setError(null)
     } catch (err) {
-      console.error('Failed to initialize map:', err)
+      console.error('[LiveTrackingMap] Failed to initialize map:', err)
       setError('Không thể khởi tạo bản đồ')
     }
 
     return () => {
+      console.log('[LiveTrackingMap] Cleanup - unmounting')
       isMountedRef.current = false
       
       // Cancel all animation frames
@@ -257,7 +267,19 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
 
   // Update markers
   const updateMarkers = useCallback(() => {
-    if (!mapRef.current || !mapReady || !isMountedRef.current) return
+    console.log('[LiveTrackingMap] updateMarkers called')
+    console.log('[LiveTrackingMap] mapRef.current:', !!mapRef.current)
+    console.log('[LiveTrackingMap] mapReady:', mapReady)
+    console.log('[LiveTrackingMap] isMountedRef.current:', isMountedRef.current)
+    
+    if (!mapRef.current || !mapReady || !isMountedRef.current) {
+      console.warn('[LiveTrackingMap] Early return - conditions not met')
+      return
+    }
+
+    console.log('[LiveTrackingMap] Proceeding with marker update')
+    console.log('[LiveTrackingMap] trips:', trips.length)
+    console.log('[LiveTrackingMap] locations:', Object.keys(locations).length, locations)
 
     try {
       const map = mapRef.current
@@ -266,6 +288,8 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
       // Remove markers for trips that are no longer active OR have no valid location
       Object.keys(markersRef.current).forEach(tripId => {
         const hasValidLocation = isValidLocation(locations[tripId])
+        
+        console.log(`[LiveTrackingMap] Trip ${tripId}: hasValidLocation=${hasValidLocation}`)
         
         if (!currentTripIds.has(tripId) || !hasValidLocation) {
           // Cancel animation
@@ -290,9 +314,14 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
       trips.slice(0, MAX_MARKERS).forEach(trip => {
         const location = locations[trip.id]
         
+        console.log(`[LiveTrackingMap] Processing trip ${trip.id}:`, location)
+        
         if (!isValidLocation(location)) {
+          console.warn(`[LiveTrackingMap] Invalid location for trip ${trip.id}:`, location)
           return
         }
+
+        console.log(`[LiveTrackingMap] Valid location for trip ${trip.id}: lat=${location.latitude}, lng=${location.longitude}`)
 
         const position: L.LatLngExpression = [location.latitude, location.longitude]
         const isStale = isLocationStale(location.recorded_at)
@@ -388,11 +417,14 @@ const LiveTrackingMap = memo(({ trips, locations, onMarkerClick }: LiveTrackingM
 
   // Debounced effect for marker updates
   useEffect(() => {
+    console.log('[LiveTrackingMap] useEffect triggered - mapReady:', mapReady, 'trips:', trips.length, 'locations:', Object.keys(locations).length)
+    
     if (updateTimeoutRef.current) {
       clearTimeout(updateTimeoutRef.current)
     }
 
     updateTimeoutRef.current = setTimeout(() => {
+      console.log('[LiveTrackingMap] Calling updateMarkers after debounce')
       updateMarkers()
     }, UPDATE_DEBOUNCE_MS)
 

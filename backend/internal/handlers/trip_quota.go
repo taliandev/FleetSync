@@ -1,10 +1,14 @@
 package handlers
 
 import (
+	"bytes"
+	"database/sql"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"slog-backend/internal/models"
 	"slog-backend/internal/services"
@@ -28,9 +32,46 @@ func (h *TripHandler) CreateTripWithQuota(quotaService *services.QuotaService) g
 			return
 		}
 
+		// Read raw body for debugging
+		bodyBytes, _ := c.GetRawData()
+		if len(bodyBytes) > 500 {
+			log.Printf("[CreateTrip] Raw request body (first 500 chars): %s...", string(bodyBytes[:500]))
+		} else {
+			log.Printf("[CreateTrip] Raw request body: %s", string(bodyBytes))
+		}
+		
+		// Restore body for binding
+		c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+
 		var req models.CreateTripRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			log.Printf("[CreateTrip] Bind JSON error: %v", err)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data", "details": err.Error()})
+			return
+		}
+		
+		log.Printf("[CreateTrip] Successfully parsed: vehicle=%s, driver=%s, origin=%s, dest=%s, route_valid=%v, cargo_items=%d",
+			req.VehicleID, req.DriverID, req.OriginWarehouseID, req.DestinationWarehouseID, 
+			req.RouteID.Valid, len(req.CargoItems))
+
+		// Parse time strings to time.Time
+		scheduledStart, err := time.Parse(time.RFC3339, req.ScheduledStartTime)
+		if err != nil {
+			log.Printf("[CreateTrip] Parse scheduled_start_time error: %v, value: %s", err, req.ScheduledStartTime)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid scheduled_start_time format. Expected ISO 8601/RFC3339"})
+			return
+		}
+
+		scheduledEnd, err := time.Parse(time.RFC3339, req.ScheduledEndTime)
+		if err != nil {
+			log.Printf("[CreateTrip] Parse scheduled_end_time error: %v, value: %s", err, req.ScheduledEndTime)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid scheduled_end_time format. Expected ISO 8601/RFC3339"})
+			return
+		}
+
+		// Validate time logic
+		if scheduledEnd.Before(scheduledStart) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Scheduled end time must be after start time"})
 			return
 		}
 
@@ -68,39 +109,83 @@ func (h *TripHandler) CreateTripWithQuota(quotaService *services.QuotaService) g
 				return
 			}
 			
+			log.Printf("[CreateTrip] Quota check error: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check quota"})
 			return
 		}
 
-		// Create trip
+		// Generate trip code
+		tripCode := fmt.Sprintf("TRIP-%d", time.Now().Unix())
+
+		// Validate driver exists and get user_id
+		// Frontend sends driver.id, we need to get the user_id for trips table FK
+		var userID uuid.UUID
+		var driverName string
+		err = tx.QueryRow(`
+			SELECT d.user_id, d.full_name 
+			FROM drivers d 
+			WHERE d.id = $1 AND d.user_id IS NOT NULL
+		`, req.DriverID).Scan(&userID, &driverName)
+		
+		if err != nil {
+			log.Printf("[CreateTrip] Driver validation error: %v, driver_id=%s", err, req.DriverID)
+			if err == sql.ErrNoRows {
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": "Tài xế không tồn tại hoặc chưa có tài khoản người dùng",
+					"details": fmt.Sprintf("Driver ID: %s", req.DriverID),
+				})
+			} else {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate driver"})
+			}
+			return
+		}
+		
+		log.Printf("[CreateTrip] Driver validation: driver_id=%s, user_id=%s, name=%s", req.DriverID, userID, driverName)
+
+		// Validate vehicle exists
+		var vehicleExists bool
+		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vehicles WHERE id = $1)", req.VehicleID).Scan(&vehicleExists)
+		if err != nil {
+			log.Printf("[CreateTrip] Vehicle validation error: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate vehicle"})
+			return
+		}
+		if !vehicleExists {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Xe không tồn tại"})
+			return
+		}
+
+		// Create trip (driver_id references users.id, so use userID not req.DriverID)
 		query := `
-			INSERT INTO trips (driver_id, vehicle_id, 
+			INSERT INTO trips (trip_code, driver_id, vehicle_id, 
 			                  origin_warehouse_id, destination_warehouse_id,
 			                  scheduled_start_time, scheduled_end_time, status, company_id)
-			VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
-			RETURNING id, driver_id, vehicle_id, 
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_acceptance', $8)
+			RETURNING id, trip_code, driver_id, vehicle_id, 
 			          origin_warehouse_id, destination_warehouse_id,
 			          scheduled_start_time, scheduled_end_time, status, created_at
 		`
 
 		var trip models.Trip
 		err = tx.QueryRow(query,
-			req.DriverID, req.VehicleID,
+			tripCode, userID, req.VehicleID,  // Use userID here, not req.DriverID
 			req.OriginWarehouseID, req.DestinationWarehouseID,
-			req.ScheduledStartTime, req.ScheduledEndTime, *userCompanyID,
+			scheduledStart, scheduledEnd, *userCompanyID,
 		).Scan(
-			&trip.ID, &trip.DriverID, &trip.VehicleID,
+			&trip.ID, &trip.TripCode, &trip.DriverID, &trip.VehicleID,
 			&trip.OriginWarehouseID, &trip.DestinationWarehouseID,
 			&trip.ScheduledStartTime, &trip.ScheduledEndTime,
 			&trip.Status, &trip.CreatedAt,
 		)
 
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create trip"})
+			log.Printf("[CreateTrip] Insert error: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create trip", "details": err.Error()})
 			return
 		}
 
 		if err = tx.Commit(); err != nil {
+			log.Printf("[CreateTrip] Commit error: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit"})
 			return
 		}

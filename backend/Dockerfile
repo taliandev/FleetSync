@@ -14,11 +14,15 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o main .
 
 FROM alpine:latest
 
-RUN apk --no-cache add ca-certificates
+# Install PostgreSQL client tools (pg_dump, pg_restore)
+RUN apk --no-cache add ca-certificates postgresql-client
 
 WORKDIR /root/
 
 COPY --from=builder /app/main .
+
+# Create backup directory
+RUN mkdir -p /backups
 
 EXPOSE 8080
 

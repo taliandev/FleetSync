@@ -42,10 +42,13 @@ export default function TripDetailPage() {
 
   const loadLocations = async () => {
     try {
+      console.log(`[TripDetail] Loading locations for trip ${tripId}`)
       const data = await getTripLocations(tripId)
-      setLocations(data)
+      console.log(`[TripDetail] Loaded ${data?.length || 0} locations:`, data)
+      setLocations(data || [])
     } catch (error) {
-      console.error('Failed to load locations:', error)
+      console.error('[TripDetail] Failed to load locations:', error)
+      setLocations([])
     }
   }
 

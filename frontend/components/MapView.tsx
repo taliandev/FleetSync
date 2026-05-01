@@ -50,7 +50,7 @@ export default function MapView({ trips, gpsLocations = [] }: MapViewProps) {
   }, [])
 
   // Default center to Vietnam center
-  const defaultCenter: [number, number] = [VIETNAM_CENTER.lat, VIETNAM_CENTER.lng]
+  const defaultCenter: [number, number] = VIETNAM_CENTER
   
   // Get active trips with GPS locations
   const activeTrips = trips.filter((trip) => trip.status === 'in_progress')
@@ -93,7 +93,7 @@ export default function MapView({ trips, gpsLocations = [] }: MapViewProps) {
         scrollWheelZoom={true}
         minZoom={ZOOM_LEVELS.min}
         maxZoom={ZOOM_LEVELS.max}
-        maxBounds={VIETNAM_BOUNDS.leaflet}
+        maxBounds={VIETNAM_BOUNDS}
         maxBoundsViscosity={1.0}
       >
         <TileLayer

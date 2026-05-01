@@ -173,10 +173,10 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		}
 	}
 	
-	// Validate warehouse_id for manager role
-	if req.Role == "manager" {
+	// Validate warehouse_id for manager and warehouse_manager roles
+	if req.Role == "manager" || req.Role == "warehouse_manager" {
 		if req.WarehouseID == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "warehouse_id is required for manager role"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "warehouse_id is required for manager and warehouse_manager roles"})
 			return
 		}
 		
@@ -205,15 +205,15 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 			return
 		}
 		
-		// Check if warehouse already has a manager
-		if existingManagerID != nil {
+		// Check if warehouse already has a manager (only for manager role, not warehouse_manager)
+		if req.Role == "manager" && existingManagerID != nil {
 			c.JSON(http.StatusConflict, gin.H{"error": "Warehouse already has a manager assigned"})
 			return
 		}
 	} else {
 		// Non-manager roles should not have warehouse_id
 		if req.WarehouseID != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Only manager role can have warehouse_id"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Only manager and warehouse_manager roles can have warehouse_id"})
 			return
 		}
 	}

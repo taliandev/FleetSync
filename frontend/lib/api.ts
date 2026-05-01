@@ -105,6 +105,12 @@ export const getCompanyStats = async (id: string): Promise<CompanyStats> => {
   return response.data
 }
 
+// Get stats for current user's company (Company Admin)
+export const getMyCompanyStats = async (): Promise<CompanyStats> => {
+  const response = await api.get('/company/stats')
+  return response.data
+}
+
 // Trips API
 export const getTrips = async (params?: { status?: string; driver_id?: string }) => {
   const response = await api.get('/trips', { params })
@@ -367,6 +373,7 @@ export const createWarehouse = async (data: {
   longitude: number
   contact_person?: string
   contact_phone?: string
+  region?: string
 }) => {
   const response = await api.post('/warehouses', data)
   return response.data

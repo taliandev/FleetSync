@@ -138,9 +138,27 @@ export default function TripDetailMap({ trip, locations }: TripDetailMapProps) {
   // GPS path coordinates
   const pathCoordinates: [number, number][] = locations.map(loc => [loc.latitude, loc.longitude])
 
+  // Calculate center and bounds
+  const center: [number, number] = allPoints.length > 0
+    ? [
+        allPoints.reduce((sum, p) => sum + p[0], 0) / allPoints.length,
+        allPoints.reduce((sum, p) => sum + p[1], 0) / allPoints.length,
+      ]
+    : [16.0544, 108.2022] // Default to Vietnam center
+
+  const bounds = allPoints.length > 0 ? L.latLngBounds(allPoints) : undefined
+
+  console.log('[TripDetailMap] Rendering map with:', {
+    locationsCount: locations.length,
+    allPointsCount: allPoints.length,
+    center,
+    hasBounds: !!bounds,
+  })
+
   return (
     <div className="w-full h-full rounded-lg overflow-hidden">
       <MapContainer
+        center={center}
         zoom={13}
         style={{ height: '100%', width: '100%' }}
         scrollWheelZoom={true}
@@ -151,6 +169,8 @@ export default function TripDetailMap({ trip, locations }: TripDetailMapProps) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         
+        {/* Auto-fit bounds */}
+        {bounds && <MapBounds bounds={bounds} />}
 
         {/* Origin Warehouse */}
         {trip.origin_warehouse?.latitude && trip.origin_warehouse?.longitude && (

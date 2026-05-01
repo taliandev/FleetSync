@@ -25,12 +25,13 @@ func NewPaymentHandler(paymentService *services.PaymentService, balanceService *
 // Checkout tạo payment session
 func (h *PaymentHandler) Checkout(c *gin.Context) {
 	var req struct {
-		CompanyID      string  `json:"company_id" binding:"required"`
-		SubscriptionID *string `json:"subscription_id"`
-		Amount         float64 `json:"amount" binding:"required"`
-		PaymentType    string  `json:"payment_type" binding:"required"`
-		Description    string  `json:"description"`
-		IdempotencyKey string  `json:"idempotency_key" binding:"required"`
+		CompanyID      string            `json:"company_id" binding:"required"`
+		SubscriptionID *string           `json:"subscription_id"`
+		Amount         float64           `json:"amount" binding:"required"`
+		PaymentType    string            `json:"payment_type" binding:"required"`
+		Description    string            `json:"description"`
+		IdempotencyKey string            `json:"idempotency_key" binding:"required"`
+		Metadata       map[string]string `json:"metadata"` // Add metadata support
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -61,7 +62,7 @@ func (h *PaymentHandler) Checkout(c *gin.Context) {
 	// Get client IP
 	ipAddr := c.ClientIP()
 
-	// Create checkout
+	// Create checkout with metadata
 	payment, paymentURL, err := h.paymentService.CreateCheckout(
 		companyID,
 		subscriptionID,
@@ -70,6 +71,7 @@ func (h *PaymentHandler) Checkout(c *gin.Context) {
 		req.Description,
 		req.IdempotencyKey,
 		ipAddr,
+		req.Metadata, // Pass metadata
 	)
 
 	if err != nil {

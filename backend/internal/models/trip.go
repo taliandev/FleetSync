@@ -1,14 +1,60 @@
 package models
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+// NullableUUID is a custom type that handles empty strings as nil
+type NullableUUID struct {
+	uuid.UUID
+	Valid bool
+}
+
+// UnmarshalJSON implements json.Unmarshaler
+func (nu *NullableUUID) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	
+	if s == "" {
+		nu.Valid = false
+		return nil
+	}
+	
+	parsed, err := uuid.Parse(s)
+	if err != nil {
+		return err
+	}
+	
+	nu.UUID = parsed
+	nu.Valid = true
+	return nil
+}
+
+// MarshalJSON implements json.Marshaler
+func (nu NullableUUID) MarshalJSON() ([]byte, error) {
+	if !nu.Valid {
+		return json.Marshal(nil)
+	}
+	return json.Marshal(nu.UUID)
+}
+
+// ToPointer returns a pointer to the UUID if valid, nil otherwise
+func (nu NullableUUID) ToPointer() *uuid.UUID {
+	if !nu.Valid {
+		return nil
+	}
+	return &nu.UUID
+}
+
 type Trip struct {
 	ID                     uuid.UUID  `json:"id" db:"id"`
 	TripCode               string     `json:"trip_code" db:"trip_code"`
+	TransferRequestID      *uuid.UUID `json:"transfer_request_id,omitempty" db:"transfer_request_id"` // ⭐ NEW: Link to TR
 	VehicleID              uuid.UUID  `json:"vehicle_id" db:"vehicle_id"`
 	DriverID               uuid.UUID  `json:"driver_id" db:"driver_id"`
 	ManagerID              *uuid.UUID `json:"manager_id" db:"manager_id"`
@@ -41,15 +87,15 @@ type Trip struct {
 }
 
 type CreateTripRequest struct {
-	VehicleID              uuid.UUID   `json:"vehicle_id" binding:"required"`
-	DriverID               uuid.UUID   `json:"driver_id" binding:"required"`
-	OriginWarehouseID      uuid.UUID   `json:"origin_warehouse_id" binding:"required"`
-	DestinationWarehouseID uuid.UUID   `json:"destination_warehouse_id" binding:"required"`
-	RouteID                *uuid.UUID  `json:"route_id"`
-	ScheduledStartTime     string      `json:"scheduled_start_time" binding:"required"`
-	ScheduledEndTime       string      `json:"scheduled_end_time" binding:"required"`
-	Notes                  *string     `json:"notes"`
-	CargoItems             []CargoItem `json:"cargo_items"` // Optional cargo items - defined in cargo.go
+	VehicleID              uuid.UUID     `json:"vehicle_id" binding:"required"`
+	DriverID               uuid.UUID     `json:"driver_id" binding:"required"`
+	OriginWarehouseID      uuid.UUID     `json:"origin_warehouse_id" binding:"required"`
+	DestinationWarehouseID uuid.UUID     `json:"destination_warehouse_id" binding:"required"`
+	RouteID                NullableUUID  `json:"route_id"`
+	ScheduledStartTime     string        `json:"scheduled_start_time" binding:"required"`
+	ScheduledEndTime       string        `json:"scheduled_end_time" binding:"required"`
+	Notes                  *string       `json:"notes"`
+	CargoItems             []CargoItem   `json:"cargo_items"` // Optional cargo items - defined in cargo.go
 }
 
 type UpdateTripRequest struct {

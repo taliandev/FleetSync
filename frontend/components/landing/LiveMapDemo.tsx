@@ -2,17 +2,21 @@
 
 import { useLanguage } from '@/contexts/LanguageContext'
 import dynamic from 'next/dynamic'
+import { DEMO_STATS } from '@/lib/constants/demo-data'
+import AnimatedGrid from './AnimatedGrid'
 
 // Dynamically import to avoid SSR issues
 const MapComponent = dynamic(() => import('./DemoMap'), { ssr: false })
 
 export default function LiveMapDemo() {
   const { t } = useLanguage()
-  const activeVehicles = 6
-  const idleVehicles = 2
+  const { activeVehicles, idleVehicles } = DEMO_STATS
   
   return (
     <section id="demo" className="py-32 bg-black text-white relative overflow-hidden">
+      {/* Animated Grid Background */}
+      <AnimatedGrid lineColor="rgba(59, 130, 246, 0.6)" opacity={0.7} />
+      
       {/* Gradient orb */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-white/5 rounded-full blur-3xl"></div>
       

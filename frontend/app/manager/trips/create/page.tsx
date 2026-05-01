@@ -85,16 +85,22 @@ export default function CreateTripPage() {
       const { getVehicleDrivers } = await import('@/lib/api')
       const vehicleDrivers = await getVehicleDrivers(vehicleId)
       
+      console.log('Vehicle drivers response:', vehicleDrivers)
+      
       // Map vehicle drivers to user format for the select
       // Don't filter by status here - show all assigned drivers
-      const driverUsers = vehicleDrivers.map((vd: any) => ({
-        id: vd.user_id,
-        full_name: vd.full_name,
-        phone: vd.phone,
-        status: vd.status,
-        role: vd.role, // primary or secondary
-      }))
+      const driverUsers = vehicleDrivers.map((vd: any) => {
+        console.log('Mapping driver:', vd)
+        return {
+          id: vd.user_id || vd.id, // Fallback to vd.id if user_id doesn't exist
+          full_name: vd.full_name,
+          phone: vd.phone,
+          status: vd.status,
+          role: vd.role, // primary or secondary
+        }
+      })
       
+      console.log('Mapped driver users:', driverUsers)
       setFilteredDrivers(driverUsers)
     } catch (err) {
       console.error('Failed to load vehicle drivers:', err)
@@ -140,23 +146,50 @@ export default function CreateTripPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
+    // UUID validation regex
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    
     // Validation
     if (!formData.vehicle_id) {
       error('Vui lòng chọn xe')
       return
     }
+    if (!uuidRegex.test(formData.vehicle_id)) {
+      error('Vehicle ID không hợp lệ. Vui lòng chọn lại xe.')
+      console.error('Invalid vehicle_id:', formData.vehicle_id)
+      return
+    }
+    
     if (!formData.driver_id) {
       error('Vui lòng chọn tài xế')
       return
     }
+    if (!uuidRegex.test(formData.driver_id)) {
+      error('Driver ID không hợp lệ. Vui lòng chọn lại tài xế.')
+      console.error('Invalid driver_id:', formData.driver_id)
+      return
+    }
+    
     if (!formData.origin_warehouse_id) {
       error('Vui lòng chọn kho xuất phát')
       return
     }
+    if (!uuidRegex.test(formData.origin_warehouse_id)) {
+      error('Origin warehouse ID không hợp lệ. Vui lòng chọn lại kho.')
+      console.error('Invalid origin_warehouse_id:', formData.origin_warehouse_id)
+      return
+    }
+    
     if (!formData.destination_warehouse_id) {
       error('Vui lòng chọn kho đích')
       return
     }
+    if (!uuidRegex.test(formData.destination_warehouse_id)) {
+      error('Destination warehouse ID không hợp lệ. Vui lòng chọn lại kho.')
+      console.error('Invalid destination_warehouse_id:', formData.destination_warehouse_id)
+      return
+    }
+    
     if (formData.origin_warehouse_id === formData.destination_warehouse_id) {
       error('Kho xuất phát và kho đích phải khác nhau')
       return
@@ -199,11 +232,32 @@ export default function CreateTripPage() {
 
     setSubmitting(true)
     try {
+      // Clean up the payload - ensure route_id is null if empty
       const payload = {
-        ...formData,
-        route_id: formData.route_id || null,
+        vehicle_id: formData.vehicle_id,
+        driver_id: formData.driver_id,
+        origin_warehouse_id: formData.origin_warehouse_id,
+        destination_warehouse_id: formData.destination_warehouse_id,
+        scheduled_start_time: formData.scheduled_start_time,
+        scheduled_end_time: formData.scheduled_end_time,
+        notes: formData.notes || undefined,
+        route_id: formData.route_id || undefined,
         cargo_items: cargoItems,
       }
+      
+      // Debug log to check UUID lengths
+      console.log('Payload UUIDs:', {
+        vehicle_id: payload.vehicle_id,
+        vehicle_id_length: payload.vehicle_id?.length,
+        driver_id: payload.driver_id,
+        driver_id_length: payload.driver_id?.length,
+        origin_warehouse_id: payload.origin_warehouse_id,
+        origin_warehouse_id_length: payload.origin_warehouse_id?.length,
+        destination_warehouse_id: payload.destination_warehouse_id,
+        destination_warehouse_id_length: payload.destination_warehouse_id?.length,
+        route_id: payload.route_id,
+        route_id_length: payload.route_id?.length,
+      })
       
       const result = await createTripWithCargo(payload)
       

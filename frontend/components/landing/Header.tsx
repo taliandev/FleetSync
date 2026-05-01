@@ -19,6 +19,8 @@ export default function Header() {
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
+  const [servicesDropdownOpen, setServicesDropdownOpen] = useState(false)
+
   const scrollToSection = (id: string) => {
     const element = document.getElementById(id)
     if (element) {
@@ -27,9 +29,19 @@ export default function Header() {
     }
   }
 
-  const navItems = [
-    { label: t('header.services'), action: () => router.push('#') },
-    { label: t('header.pricing'), action: () => scrollToSection('pricing') },
+  const servicesItems = [
+    { 
+      label: 'TMS', 
+      sublabel: 'Transportation Management System',
+      description: 'Fleet tracking, route optimization & dispatch',
+      href: '/services/tms' 
+    },
+    { 
+      label: 'WMS', 
+      sublabel: 'Warehouse Management System',
+      description: 'Inventory tracking, barcode scanning & fulfillment',
+      href: '/services/wms' 
+    }
   ]
 
   return (
@@ -63,19 +75,95 @@ export default function Header() {
 
           {/* Desktop Navigation - Centered */}
           <nav className="hidden md:flex items-center gap-1 absolute left-1/2 transform -translate-x-1/2">
-            {navItems.map((item, index) => (
+            {/* Services Dropdown */}
+            <div className="relative">
               <button
-                key={index}
-                onClick={item.action}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                onClick={() => setServicesDropdownOpen(!servicesDropdownOpen)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1 ${
                   scrolled
                     ? 'text-gray-700 hover:text-black hover:bg-gray-100'
                     : 'text-gray-300 hover:text-white hover:bg-white/10'
                 }`}
               >
-                {item.label}
+                {t('header.services')}
+                <svg 
+                  className={`w-4 h-4 transition-transform ${servicesDropdownOpen ? 'rotate-180' : ''}`} 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
               </button>
-            ))}
+
+              {/* Dropdown Menu */}
+              {servicesDropdownOpen && (
+                <>
+                  {/* Backdrop to close dropdown when clicking outside */}
+                  <div 
+                    className="fixed inset-0 z-40" 
+                    onClick={() => setServicesDropdownOpen(false)}
+                  />
+                  
+                  <div className={`absolute top-full left-1/2 -translate-x-1/2 mt-2 w-80 rounded-xl shadow-2xl border overflow-hidden z-50 ${
+                    scrolled 
+                      ? 'bg-white border-gray-200' 
+                      : 'bg-black/95 backdrop-blur-xl border-white/20'
+                  }`}>
+                    {servicesItems.map((item, index) => (
+                      <button
+                        key={index}
+                        onClick={() => {
+                          router.push(item.href)
+                          setServicesDropdownOpen(false)
+                        }}
+                        className={`w-full text-left px-5 py-4 transition-all border-b last:border-b-0 group ${
+                          scrolled
+                            ? 'hover:bg-blue-50 border-gray-100'
+                            : 'hover:bg-white/10 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex-1">
+                            <div className={`font-bold text-base mb-1 ${scrolled ? 'text-black group-hover:text-blue-600' : 'text-white'}`}>
+                              {item.label}
+                            </div>
+                            <div className={`text-xs font-medium mb-1 ${scrolled ? 'text-gray-700' : 'text-gray-300'}`}>
+                              {item.sublabel}
+                            </div>
+                            <div className={`text-xs ${scrolled ? 'text-gray-500' : 'text-gray-400'}`}>
+                              {item.description}
+                            </div>
+                          </div>
+                          <svg 
+                            className={`w-5 h-5 flex-shrink-0 mt-1 transition-transform group-hover:translate-x-1 ${
+                              scrolled ? 'text-gray-400 group-hover:text-blue-600' : 'text-gray-500'
+                            }`} 
+                            fill="none" 
+                            stroke="currentColor" 
+                            viewBox="0 0 24 24"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                          </svg>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Pricing */}
+            <button
+              onClick={() => scrollToSection('pricing')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                scrolled
+                  ? 'text-gray-700 hover:text-black hover:bg-gray-100'
+                  : 'text-gray-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              {t('header.pricing')}
+            </button>
           </nav>
 
           {/* Right Side */}
@@ -104,9 +192,13 @@ export default function Header() {
               className={`hidden md:flex items-center gap-1 rounded-full p-1 ${
                 scrolled ? 'bg-gray-100' : 'bg-white/10'
               }`}
+              role="group"
+              aria-label="Language selector"
             >
               <button
                 onClick={() => setLanguage('en')}
+                aria-label="Switch to English"
+                aria-pressed={language === 'en'}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                   language === 'en'
                     ? scrolled
@@ -121,6 +213,8 @@ export default function Header() {
               </button>
               <button
                 onClick={() => setLanguage('vi')}
+                aria-label="Chuyển sang Tiếng Việt"
+                aria-pressed={language === 'vi'}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                   language === 'vi'
                     ? scrolled
@@ -138,6 +232,7 @@ export default function Header() {
             {/* Login Button */}
             <button
               onClick={() => router.push('/login')}
+              aria-label={t('header.login')}
               className={`hidden md:flex items-center gap-2 px-6 py-2.5 rounded-full font-semibold text-sm transition-all ${
                 scrolled
                   ? 'bg-black text-white hover:bg-gray-900 shadow-sm hover:shadow-md'
@@ -145,7 +240,7 @@ export default function Header() {
               }`}
             >
               <span>{t('header.login')}</span>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -158,13 +253,15 @@ export default function Header() {
             {/* Mobile Menu Button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileMenuOpen}
               className={`md:hidden p-2 rounded-lg transition-colors ${
                 scrolled
                   ? 'text-black hover:bg-gray-100'
                   : 'text-white hover:bg-white/10'
               }`}
             >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 {mobileMenuOpen ? (
                   <path
                     strokeLinecap="round"
@@ -193,19 +290,48 @@ export default function Header() {
             }`}
           >
             <nav className="flex flex-col gap-2">
-              {navItems.map((item, index) => (
-                <button
-                  key={index}
-                  onClick={item.action}
-                  className={`text-left px-4 py-3 rounded-lg font-medium transition-colors ${
-                    scrolled
-                      ? 'text-gray-700 hover:bg-gray-100'
-                      : 'text-gray-300 hover:bg-white/10'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              {/* Services - Mobile */}
+              <div>
+                <div className={`px-4 py-2 text-xs font-semibold uppercase tracking-wider ${
+                  scrolled ? 'text-gray-500' : 'text-gray-600'
+                }`}>
+                  {t('header.services')}
+                </div>
+                {servicesItems.map((item, index) => (
+                  <button
+                    key={index}
+                    onClick={() => {
+                      router.push(item.href)
+                      setMobileMenuOpen(false)
+                    }}
+                    className={`w-full text-left px-6 py-3 rounded-lg transition-colors ${
+                      scrolled
+                        ? 'text-gray-700 hover:bg-gray-100'
+                        : 'text-gray-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="font-bold text-base mb-1">{item.label}</div>
+                    <div className={`text-xs font-medium mb-1 ${scrolled ? 'text-gray-600' : 'text-gray-400'}`}>
+                      {item.sublabel}
+                    </div>
+                    <div className={`text-xs ${scrolled ? 'text-gray-500' : 'text-gray-500'}`}>
+                      {item.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Pricing - Mobile */}
+              <button
+                onClick={() => scrollToSection('pricing')}
+                className={`text-left px-4 py-3 rounded-lg font-medium transition-colors ${
+                  scrolled
+                    ? 'text-gray-700 hover:bg-gray-100'
+                    : 'text-gray-300 hover:bg-white/10'
+                }`}
+              >
+                {t('header.pricing')}
+              </button>
 
               {/* Phone */}
               <a

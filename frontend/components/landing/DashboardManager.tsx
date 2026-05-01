@@ -1,6 +1,7 @@
 'use client'
 
 import { useLanguage } from '@/contexts/LanguageContext'
+import AnimatedGrid from './AnimatedGrid'
 
 export default function DashboardManager() {
   const { t } = useLanguage()
@@ -22,8 +23,8 @@ export default function DashboardManager() {
   
   return (
     <section className="py-32 bg-black relative overflow-hidden">
-      {/* Grid background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:4rem_4rem]"></div>
+      {/* Animated Grid Background */}
+      <AnimatedGrid lineColor="rgba(59, 130, 246, 0.6)" opacity={0.7} />
       
       <div className="container mx-auto px-6 relative z-10">
         <div className="max-w-7xl mx-auto">

@@ -267,6 +267,7 @@ func (h *PODHandler) CreateLoadingPOD(c *gin.Context) {
 }
 
 // CreateDeliveryPOD - Record delivery evidence and complete POD
+// SUPPORTS PARTIAL DELIVERY: handles delivered, damaged, and lost quantities
 func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 	var req models.CreateDeliveryPODRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -280,9 +281,25 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 		return
 	}
 
+	// Get user_id from context
+	userID, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userUUID := userID.(uuid.UUID)
+
+	// Start transaction for atomic operations
+	tx, err := h.db.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to start transaction"})
+		return
+	}
+	defer tx.Rollback()
+
 	// Update POD with delivery info
 	var podID uuid.UUID
-	err = h.db.QueryRow(`
+	err = tx.QueryRow(`
 		UPDATE proof_of_delivery SET
 			delivery_photos = $1,
 			delivery_timestamp = $2,
@@ -313,7 +330,7 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 
 	// Save delivery scanned barcodes
 	for _, barcode := range req.ScannedBarcodes {
-		h.db.Exec(`
+		tx.Exec(`
 			INSERT INTO pod_cargo_verification (
 				pod_id, barcode, scan_type, scanned_at,
 				scanned_location_lat, scanned_location_lng
@@ -321,8 +338,139 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 		`, podID, barcode, time.Now(), req.LocationLat, req.LocationLng)
 	}
 
+	// PARTIAL DELIVERY SUPPORT
+	if len(req.CargoItems) > 0 {
+		fmt.Printf("[CreateDeliveryPOD] Processing partial delivery for %d items\n", len(req.CargoItems))
+		
+		// Process each cargo item with partial delivery data
+		for _, item := range req.CargoItems {
+			productID, err := uuid.Parse(item.ProductID)
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid product_id: %s", item.ProductID)})
+				return
+			}
+
+			// Validate: delivered + damaged + lost must equal loaded
+			var loadedQty int
+			err = tx.QueryRow(`
+				SELECT loaded_quantity FROM trip_cargo
+				WHERE trip_id = $1 AND product_id = $2
+			`, tripID, productID).Scan(&loadedQty)
+			
+			if err == sql.ErrNoRows {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Product %s not found in trip cargo", item.ProductID)})
+				return
+			}
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify cargo"})
+				return
+			}
+
+			totalAccounted := item.DeliveredQty + item.DamagedQty + item.LostQty
+			if totalAccounted != loadedQty {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": fmt.Sprintf("Quantity mismatch for product %s: loaded=%d but delivered+damaged+lost=%d",
+						item.ProductID, loadedQty, totalAccounted),
+				})
+				return
+			}
+
+			// Validate damage/lost reasons
+			if item.DamagedQty > 0 && item.DamageReason == "" {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Damage reason required when damaged_qty > 0"})
+				return
+			}
+			if item.LostQty > 0 && item.LostReason == "" {
+				tx.Rollback()
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Lost reason required when lost_qty > 0"})
+				return
+			}
+
+			// Update trip_cargo with partial delivery data
+			_, err = tx.Exec(`
+				UPDATE trip_cargo
+				SET delivered_quantity = $1,
+				    damaged_quantity = $2,
+				    lost_quantity = $3,
+				    updated_at = CURRENT_TIMESTAMP
+				WHERE trip_id = $4 AND product_id = $5
+			`, item.DeliveredQty, item.DamagedQty, item.LostQty, tripID, productID)
+			
+			if err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update cargo delivery data"})
+				return
+			}
+
+			// Create quarantine items for damaged/lost goods
+			if item.DamagedQty > 0 {
+				_, err = tx.Exec(`
+					INSERT INTO quarantine_items (
+						id, trip_id, product_id, quantity, reason, status,
+						photos, created_by, created_at, updated_at
+					) VALUES ($1, $2, $3, $4, $5, 'pending_investigation', $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+				`, uuid.New(), tripID, productID, item.DamagedQty, item.DamageReason,
+					pq.Array(item.DamagePhotos), userUUID)
+				
+				if err != nil {
+					tx.Rollback()
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create quarantine record for damaged items"})
+					return
+				}
+			}
+
+			if item.LostQty > 0 {
+				_, err = tx.Exec(`
+					INSERT INTO quarantine_items (
+						id, trip_id, product_id, quantity, reason, status,
+						created_by, created_at, updated_at
+					) VALUES ($1, $2, $3, $4, $5, 'pending_investigation', $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+				`, uuid.New(), tripID, productID, item.LostQty, item.LostReason, userUUID)
+				
+				if err != nil {
+					tx.Rollback()
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create quarantine record for lost items"})
+					return
+				}
+			}
+
+			fmt.Printf("[CreateDeliveryPOD] ✓ Processed: product=%s, delivered=%d, damaged=%d, lost=%d\n",
+				item.ProductID, item.DeliveredQty, item.DamagedQty, item.LostQty)
+		}
+	} else {
+		// FULL DELIVERY (backward compatibility)
+		// Set delivered_quantity = loaded_quantity for all cargo items
+		fmt.Printf("[CreateDeliveryPOD] Full delivery mode (no partial data provided)\n")
+		_, err = tx.Exec(`
+			UPDATE trip_cargo
+			SET delivered_quantity = loaded_quantity,
+			    damaged_quantity = 0,
+			    lost_quantity = 0,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE trip_id = $1 AND status = 'loaded'
+		`, tripID)
+		
+		if err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update cargo delivery data"})
+			return
+		}
+	}
+
+	// Process inventory movements (IN-TRANSIT -> Destination/Quarantine)
+	if err := UpdateInventoryOnDelivery(h.db, tripID, userUUID); err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to update inventory: %v", err)})
+		return
+	}
+
 	// Update trip status to completed
-	_, err = h.db.Exec(`
+	_, err = tx.Exec(`
 		UPDATE trips SET 
 			status = 'completed', 
 			actual_end_time = CURRENT_TIMESTAMP,
@@ -331,7 +479,14 @@ func (h *PODHandler) CreateDeliveryPOD(c *gin.Context) {
 	`, tripID)
 
 	if err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update trip status"})
+		return
+	}
+
+	// Commit transaction
+	if err := tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})
 		return
 	}
 

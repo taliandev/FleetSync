@@ -18,6 +18,7 @@ import {
   XCircle,
   Clock,
   FileText,
+  AlertCircle,
   ArrowRight,
   Zap
 } from 'lucide-react'

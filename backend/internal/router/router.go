@@ -2,11 +2,13 @@ package router
 
 import (
 	"database/sql"
+	"log"
 
 	"slog-backend/internal/audit"
 	"slog-backend/internal/auth"
 	"slog-backend/internal/cache"
 	"slog-backend/internal/handlers"
+	transferrequest "slog-backend/internal/handlers/transfer_request"
 	"slog-backend/internal/middleware"
 	"slog-backend/internal/services"
 	"slog-backend/internal/tracking"
@@ -82,6 +84,18 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client,
 	invoiceOCRHandler := handlers.NewInvoiceOCRHandler(db, aiServiceURL, "./uploads")
 	auditLogHandler := &handlers.AuditLogHandler{DB: db}
 	
+	// Vehicle state handlers (for dispatcher)
+	var vehicleStateHandler *handlers.VehicleStateHandler
+	var vehicleGPSHandler *handlers.VehicleGPSHandler
+	if redisClient != nil {
+		redisVehicleService := services.NewRedisVehicleService(redisClient)
+		geofenceService := services.NewGeofenceService(nil)
+		stateMachine := services.NewVehicleStateMachine(geofenceService)
+		
+		vehicleStateHandler = handlers.NewVehicleStateHandler(db, redisVehicleService)
+		vehicleGPSHandler = handlers.NewVehicleGPSHandler(db, redisVehicleService, geofenceService, stateMachine)
+	}
+	
 	// Billing handlers
 	subscriptionPlanHandler := &handlers.SubscriptionPlanHandler{DB: db}
 	companySubscriptionHandler := &handlers.CompanySubscriptionHandler{DB: db}
@@ -122,6 +136,9 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client,
 		protected.PUT("/companies/:id", auth.RoleMiddleware("admin"), companyHandler.UpdateCompany)
 		protected.DELETE("/companies/:id", auth.RoleMiddleware("admin"), companyHandler.DeleteCompany)
 		protected.GET("/companies/:id/stats", auth.RoleMiddleware("admin"), companyHandler.GetCompanyStats)
+		
+		// Company Admin can get their own company stats
+		protected.GET("/company/stats", auth.RoleMiddleware("company_admin"), companyHandler.GetMyCompanyStats)
 		
 		// Upload
 		protected.POST("/upload/image", uploadHandler.UploadImage)
@@ -274,6 +291,9 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client,
 		protected.GET("/subscriptions/:id/history", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.GetSubscriptionHistory)
 		protected.GET("/subscriptions/:id/changes", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.GetSubscriptionChanges)
 		
+		// Payment callback from Payment Service
+		protected.POST("/payments/callback", auth.RoleMiddleware("admin", "company_admin"), subscriptionExtendedHandler.PaymentCallback)
+		
 		// Usage & Quota (Admin and Company Admin)
 		protected.GET("/usage/company/:company_id", auth.RoleMiddleware("admin", "company_admin"), companyUsageHandler.GetCompanyUsage)
 		protected.GET("/usage/company/:company_id/quota", auth.RoleMiddleware("admin", "company_admin"), companyUsageHandler.GetUsageWithQuota)
@@ -325,6 +345,20 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client,
 		protected.GET("/vehicles/:id/drivers", driverHandler.GetVehicleDrivers)
 		protected.POST("/vehicles/:id/drivers", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.AssignDriverToVehicle)
 		protected.DELETE("/vehicles/:id/drivers/:driver_id", auth.RoleMiddleware("admin", "company_admin", "manager"), driverHandler.UnassignDriverFromVehicle)
+
+		// Vehicle State & GPS (Dispatcher)
+		if vehicleStateHandler != nil && vehicleGPSHandler != nil {
+			protected.GET("/vehicles/states", vehicleStateHandler.GetAllVehicleStates)
+			protected.GET("/vehicles/:id/state", vehicleStateHandler.GetVehicleState)
+			protected.GET("/vehicles/statistics", vehicleStateHandler.GetVehicleStatistics)
+			protected.GET("/vehicles/nearest", vehicleGPSHandler.GetNearestVehicles)
+			protected.POST("/vehicles/gps", vehicleGPSHandler.UpdateGPS)
+		} else {
+			// Debug: Log if handlers are nil
+			log.Println("⚠️  Vehicle state handlers are nil - routes not registered")
+			log.Printf("   vehicleStateHandler: %v", vehicleStateHandler)
+			log.Printf("   vehicleGPSHandler: %v", vehicleGPSHandler)
+		}
 
 		// Drivers (Admin, Company Admin, and Manager)
 		protected.GET("/drivers", driverHandler.GetDrivers)
@@ -403,6 +437,153 @@ func Setup(db *sql.DB, trackingSvc *tracking.Service, redisClient *redis.Client,
 		protected.POST("/warehouses/:id/inventory/count", auth.RoleMiddleware("admin", "manager", "warehouse_manager"), inventoryHandler.CycleCount)
 		protected.GET("/inventory/movements", inventoryHandler.GetStockMovements)
 		protected.GET("/inventory/low-stock", inventoryHandler.GetLowStockItems)
+		
+		// Alias route for backward compatibility (inventory-items -> warehouses/:id/inventory)
+		protected.GET("/inventory-items", inventoryHandler.GetInventoryByWarehouse)
+
+		// ========================================
+		// TRANSFER REQUESTS (W2W Logistics - Pull Model)
+		// Warehouse Manager creates, Admin/Dispatcher approves
+		// ========================================
+		// TRANSFER REQUEST MANAGEMENT
+		// ========================================
+		transferRequestHandler := transferrequest.NewHandler(db)
+		
+		// Transfer Request CRUD
+		protected.GET("/transfer-requests", transferRequestHandler.GetTransferRequests)
+		protected.GET("/transfer-requests/:id", transferRequestHandler.GetTransferRequest)
+		protected.POST("/transfer-requests", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher", "warehouse_manager"), 
+			transferRequestHandler.CreateTransferRequest,
+		)
+		
+		// ========================================
+		// PRODUCTION-READY WORKFLOW
+		// ========================================
+		
+		// Step 1: Business Approval (Admin only)
+		protected.POST("/transfer-requests/:id/approve-business", 
+			auth.RoleMiddleware("company_admin"), 
+			transferRequestHandler.ApproveBusinessOnly,
+		)
+		
+		// ⭐ Step 1.5: Allocate Inventory (Admin only) - NEW
+		protected.POST("/transfer-requests/:id/allocate", 
+			auth.RoleMiddleware("company_admin", "dispatcher"), 
+			transferRequestHandler.AllocateInventoryV2,
+		)
+		protected.GET("/transfer-requests/:id/allocations", 
+			auth.RoleMiddleware("company_admin", "dispatcher", "warehouse_manager"), 
+			transferRequestHandler.GetAllocationsV2,
+		)
+		// TODO: Implement CancelAllocation method
+		// protected.POST("/allocations/:id/cancel", 
+		// 	auth.RoleMiddleware("company_admin"), 
+		// 	transferRequestHandler.CancelAllocation,
+		// )
+		
+		// ⭐ Phase 1.5: Optimized Allocation APIs (UX + Multi-Trip)
+		protected.POST("/transfer-requests/:id/allocate-v2", 
+			auth.RoleMiddleware("company_admin", "dispatcher"), 
+			transferRequestHandler.AllocateInventoryV2,
+		)
+		protected.GET("/transfer-requests/:id/allocations-v2", 
+			auth.RoleMiddleware("company_admin", "dispatcher", "warehouse_manager"), 
+			transferRequestHandler.GetAllocationsV2,
+		)
+		protected.POST("/transfer-requests/allocations/:allocation_id/create-trip", 
+			auth.RoleMiddleware("company_admin", "dispatcher"), 
+			transferRequestHandler.CreateTripFromAllocation,
+		)
+		
+		// Step 2: Source Assignment (Dispatcher only)
+		protected.POST("/transfer-requests/:id/assign-source", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher"), 
+			transferRequestHandler.AssignSourceWarehouse,
+		)
+		
+		// Step 3: Picking Workflow (Warehouse Manager at source)
+		protected.POST("/transfer-requests/:id/start-pick", 
+			auth.RoleMiddleware("warehouse_manager", "warehouse_staff"), 
+			transferRequestHandler.StartPick,
+		)
+		protected.POST("/transfer-requests/:id/confirm-ready", 
+			auth.RoleMiddleware("warehouse_manager", "warehouse_staff"), 
+			transferRequestHandler.ConfirmReady,
+		)
+		protected.POST("/transfer-requests/:id/reject-outbound", 
+			auth.RoleMiddleware("warehouse_manager", "warehouse_staff"), 
+			transferRequestHandler.RejectOutbound,
+		)
+		
+		// Step 4: Trip Creation (Dispatcher only, after ready)
+		protected.POST("/transfer-requests/:id/create-trip", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher"), 
+			transferRequestHandler.CreateTripFromRequest,
+		)
+		
+		// ========================================
+		// LEGACY ENDPOINTS (Deprecated but kept for compatibility)
+		// ========================================
+		protected.POST("/transfer-requests/:id/approve", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher"), 
+			transferRequestHandler.ApproveTransferRequest,
+		)
+		protected.POST("/transfer-requests/:id/reject", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher"), 
+			transferRequestHandler.RejectTransferRequest,
+		)
+		
+		// ========================================
+		// OTHER OPERATIONS
+		// ========================================
+		protected.POST("/transfer-requests/:id/cancel", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher", "warehouse_manager"), 
+			transferRequestHandler.CancelTransferRequest,
+		)
+		protected.GET("/transfer-requests/stats", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher", "warehouse_manager"), 
+			transferRequestHandler.GetTransferRequestStats,
+		)
+		
+		// ========================================
+		// TRIP OUTBOUND MANAGEMENT
+		// Warehouse Manager confirms outbound, Admin can rollback
+		// ========================================
+		protected.POST("/trips/:id/outbound-confirm", 
+			auth.RoleMiddleware("admin", "company_admin", "warehouse_manager"), 
+			tripHandler.OutboundConfirmation,
+		)
+		protected.POST("/trips/:id/rollback-outbound", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher"), 
+			tripHandler.RollbackOutbound,
+		)
+		protected.GET("/trips/pending-outbound", 
+			auth.RoleMiddleware("admin", "company_admin", "dispatcher", "warehouse_manager"), 
+			tripHandler.GetPendingOutboundTrips,
+		)
+		
+		// ========================================
+		// QUARANTINE MANAGEMENT
+		// Track damaged/lost items for investigation
+		// ========================================
+		quarantineHandler := handlers.NewQuarantineHandler(db)
+		
+		protected.GET("/quarantine-items", quarantineHandler.GetQuarantineItems)
+		protected.GET("/quarantine-items/stats", quarantineHandler.GetQuarantineStats)
+		protected.GET("/quarantine-items/:id", quarantineHandler.GetQuarantineItem)
+		protected.POST("/quarantine-items", 
+			auth.RoleMiddleware("admin", "company_admin", "warehouse_manager"), 
+			quarantineHandler.CreateQuarantineItem,
+		)
+		protected.PUT("/quarantine-items/:id", 
+			auth.RoleMiddleware("admin", "company_admin", "warehouse_manager"), 
+			quarantineHandler.UpdateQuarantineItem,
+		)
+		protected.POST("/quarantine-items/:id/approve", 
+			auth.RoleMiddleware("admin", "company_admin"), 
+			quarantineHandler.ApproveQuarantine,
+		)
 
 		// ========================================
 		// EMERGENCY SOS (Dispatcher handles)

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 interface QuotaWarningProps {
+  resourceType?: string
   resourceLabel: string
   current: number
   max: number
@@ -12,6 +13,7 @@ interface QuotaWarningProps {
 }
 
 export default function QuotaWarning({
+  resourceType,
   resourceLabel,
   current,
   max,

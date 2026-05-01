@@ -140,18 +140,22 @@ func (h *FuelHandler) CreateRefuel(c *gin.Context) {
 	if err == nil && tankCapacity > 0 {
 		fuelPercentage := (currentLevel / tankCapacity) * 100
 		if fuelPercentage < 20 {
-			// Send low fuel notification to all managers
-			managerRows, err := h.DB.Query("SELECT id FROM users WHERE role = 'manager'")
+			// Send low fuel notification to all dispatchers in the same company
+			dispatcherRows, err := h.DB.Query(`
+				SELECT id, full_name FROM users 
+				WHERE role = 'dispatcher' AND company_id = $1 AND status = 'active'
+			`, *userCompanyID)
 			if err == nil {
-				defer managerRows.Close()
-				for managerRows.Next() {
-					var managerID uuid.UUID
-					if err := managerRows.Scan(&managerID); err == nil {
+				defer dispatcherRows.Close()
+				for dispatcherRows.Next() {
+					var dispatcherID uuid.UUID
+					var dispatcherName string
+					if err := dispatcherRows.Scan(&dispatcherID, &dispatcherName); err == nil {
 						notifData := map[string]interface{}{
 							"vehicle_id": req.VehicleID,
 							"fuel_level": fuelPercentage,
 						}
-						_ = CreateNotification(h.DB, managerID, "fuel",
+						_ = CreateNotification(h.DB, dispatcherID, "fuel",
 							"Cảnh báo nhiên liệu thấp",
 							fmt.Sprintf("Xe %s có mức nhiên liệu thấp (%.1f%%). Cần đổ thêm nhiên liệu.", vehiclePlate, fuelPercentage),
 							notifData,

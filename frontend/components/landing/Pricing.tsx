@@ -4,8 +4,26 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useLanguage } from '@/contexts/LanguageContext'
 import ContactSalesModal from './ContactSalesModal'
-import { getSubscriptionPlans, type SubscriptionPlan } from '@/lib/api'
 import { Loader2 } from 'lucide-react'
+
+type SubscriptionPlan = {
+  id: string
+  name: string
+  code: string
+  description?: string
+  price_monthly: number
+  price_yearly: number
+  max_trips_per_month: number
+  max_drivers: number
+  max_vehicles: number
+  storage_gb: number
+  features?: string
+}
+
+// Cache plans để tránh fetch lại khi component re-mount
+let cachedPlans: SubscriptionPlan[] | null = null
+let cacheTime: number = 0
+const CACHE_DURATION = 5 * 60 * 1000 // 5 minutes
 
 export default function Pricing() {
   const { t } = useLanguage()
@@ -13,34 +31,46 @@ export default function Pricing() {
   const [selectedPlan, setSelectedPlan] = useState('')
   const [plans, setPlans] = useState<SubscriptionPlan[]>([])
   const [loading, setLoading] = useState(true)
-
-  console.log('[Pricing] Component mounted/rendered')
+  const [error, setError] = useState(false)
 
   useEffect(() => {
-    console.log('[Pricing] useEffect triggered, loading plans...')
     loadPlans()
   }, [])
 
   const loadPlans = async () => {
+    // Check cache first
+    const now = Date.now()
+    if (cachedPlans && (now - cacheTime) < CACHE_DURATION) {
+      setPlans(cachedPlans) // cachedPlans is guaranteed non-null here
+      setLoading(false)
+      return
+    }
+
     try {
-      // Load only public and active plans
-      // Use fetch directly for public endpoint (no credentials needed)
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api'
-      const url = `${apiUrl}/subscription-plans/public`
-      console.log('[Pricing] Fetching plans from:', url)
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 5000) // 5s timeout
       
-      const response = await fetch(url)
-      console.log('[Pricing] Response status:', response.status)
+      const response = await fetch(`${apiUrl}/subscription-plans/public`, {
+        signal: controller.signal,
+        cache: 'no-store' // Don't cache at fetch level, we handle it manually
+      })
+      
+      clearTimeout(timeoutId)
       
       if (response.ok) {
         const data = await response.json()
-        console.log('[Pricing] Plans received:', data)
-        setPlans(data || [])
+        const planData = data || []
+        cachedPlans = planData
+        cacheTime = now
+        setPlans(planData)
+        setError(false)
       } else {
-        console.error('[Pricing] Failed to fetch plans:', response.status, response.statusText)
+        setError(true)
       }
-    } catch (error) {
-      console.error('[Pricing] Error loading plans:', error)
+    } catch (err) {
+      console.error('[Pricing] Error loading plans:', err)
+      setError(true)
     } finally {
       setLoading(false)
     }
@@ -84,7 +114,23 @@ export default function Pricing() {
     )
   }
 
-  console.log('[Pricing] Rendering with plans:', plans.length, 'plans')
+  if (error) {
+    return (
+      <section id="pricing" className="py-24 bg-white dark:bg-zinc-950">
+        <div className="container mx-auto px-6">
+          <div className="text-center py-12">
+            <p className="text-gray-600 dark:text-gray-400 mb-4">Unable to load pricing plans.</p>
+            <button 
+              onClick={loadPlans}
+              className="px-6 py-2 bg-black dark:bg-white text-white dark:text-black rounded-full hover:opacity-80 transition-opacity"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section id="pricing" className="py-24 bg-white dark:bg-zinc-950">

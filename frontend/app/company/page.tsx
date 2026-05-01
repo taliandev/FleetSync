@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { getMyCompanyStats } from '@/lib/api'
 
 export default function CompanyDashboard() {
   const router = useRouter()
@@ -19,16 +20,18 @@ export default function CompanyDashboard() {
 
   const loadStats = async () => {
     try {
-      // TODO: Load actual stats from API
-      // For now, using placeholder data
+      // Token is sent automatically via cookies with credentials: 'include'
+      const data = await getMyCompanyStats()
+      
       setStats({
-        totalVehicles: 0,
-        totalDrivers: 0,
-        totalWarehouses: 0,
-        activeTrips: 0,
+        totalVehicles: data.total_vehicles || 0,
+        totalDrivers: data.total_drivers || 0,
+        totalWarehouses: data.total_warehouses || 0,
+        activeTrips: data.active_trips || 0,
       })
     } catch (error) {
       console.error('Failed to load stats:', error)
+      // Keep default values (0) on error
     } finally {
       setLoading(false)
     }
