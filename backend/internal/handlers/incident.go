@@ -90,19 +90,23 @@ func (h *IncidentHandler) CreateIncident(c *gin.Context) {
 		return
 	}
 
-	// Send notification to all managers
-	managerRows, err := h.DB.Query("SELECT id FROM users WHERE role = 'manager'")
+	// Send notification to all dispatchers in the same company
+	dispatcherRows, err := h.DB.Query(`
+		SELECT id, full_name FROM users 
+		WHERE role = 'dispatcher' AND company_id = $1 AND status = 'active'
+	`, *userCompanyID)
 	if err == nil {
-		defer managerRows.Close()
-		for managerRows.Next() {
-			var managerID uuid.UUID
-			if err := managerRows.Scan(&managerID); err == nil {
+		defer dispatcherRows.Close()
+		for dispatcherRows.Next() {
+			var dispatcherID uuid.UUID
+			var dispatcherName string
+			if err := dispatcherRows.Scan(&dispatcherID, &dispatcherName); err == nil {
 				notifData := map[string]interface{}{
 					"incident_id":   incidentID,
 					"incident_code": incidentCode,
 					"trip_id":       req.TripID,
 				}
-				_ = CreateNotification(h.DB, managerID, "incident",
+				_ = CreateNotification(h.DB, dispatcherID, "incident",
 					"Sự cố mới được báo cáo",
 					fmt.Sprintf("Sự cố %s - %s: %s", incidentCode, req.IncidentType, req.Description),
 					notifData,

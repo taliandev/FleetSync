@@ -295,3 +295,38 @@ func (h *CompanyHandler) GetCompanyStats(c *gin.Context) {
 
 	c.JSON(http.StatusOK, stats)
 }
+
+// GetMyCompanyStats retrieves stats for the current user's company (Company Admin)
+func (h *CompanyHandler) GetMyCompanyStats(c *gin.Context) {
+	// Get company ID from auth context
+	var userCompanyID *uuid.UUID
+	if companyIDVal, exists := c.Get("userCompanyID"); exists {
+		if companyUUID, ok := companyIDVal.(uuid.UUID); ok {
+			userCompanyID = &companyUUID
+		}
+	}
+
+	if userCompanyID == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Company ID required"})
+		return
+	}
+
+	stats := models.CompanyStats{}
+
+	// Total warehouses
+	h.DB.QueryRow("SELECT COUNT(*) FROM warehouses WHERE company_id = $1 AND status = 'active'", userCompanyID).Scan(&stats.TotalWarehouses)
+
+	// Total vehicles
+	h.DB.QueryRow("SELECT COUNT(*) FROM vehicles WHERE company_id = $1 AND status = 'active'", userCompanyID).Scan(&stats.TotalVehicles)
+
+	// Total drivers
+	h.DB.QueryRow("SELECT COUNT(*) FROM users WHERE company_id = $1 AND role = 'driver' AND status = 'active'", userCompanyID).Scan(&stats.TotalDrivers)
+
+	// Total users
+	h.DB.QueryRow("SELECT COUNT(*) FROM users WHERE company_id = $1 AND status = 'active'", userCompanyID).Scan(&stats.TotalUsers)
+
+	// Active trips
+	h.DB.QueryRow("SELECT COUNT(*) FROM trips WHERE company_id = $1 AND status = 'in_progress'", userCompanyID).Scan(&stats.ActiveTrips)
+
+	c.JSON(http.StatusOK, stats)
+}

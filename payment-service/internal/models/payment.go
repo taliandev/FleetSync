@@ -21,6 +21,7 @@ type Payment struct {
 	PaymentType      string          `json:"payment_type"` // subscription, upgrade, one_time
 	Description      *string         `json:"description,omitempty"`
 	ProrationAmount  decimal.Decimal `json:"proration_amount"`
+	Metadata         map[string]string `json:"metadata,omitempty"` // Store new_plan_id, old_plan_id, etc.
 	PaidAt           *time.Time      `json:"paid_at,omitempty"`
 	FailedAt         *time.Time      `json:"failed_at,omitempty"`
 	RefundedAt       *time.Time      `json:"refunded_at,omitempty"`

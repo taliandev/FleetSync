@@ -16,6 +16,58 @@ type CompanyUsageHandler struct {
 	DB *sql.DB
 }
 
+// ResourceMapping defines the mapping between resource types and database schema
+type ResourceMapping struct {
+	TableName      string
+	ColumnName     string
+	PlanColumnName string
+	IsPeriodBased  bool
+}
+
+// resourceMappings is an allowlist of valid resource types
+// This prevents SQL injection by validating resource types before using them in queries
+var resourceMappings = map[string]ResourceMapping{
+	"users": {
+		TableName:      "users",
+		ColumnName:     "users_count",
+		PlanColumnName: "max_users",
+		IsPeriodBased:  false,
+	},
+	"drivers": {
+		TableName:      "drivers",
+		ColumnName:     "drivers_count",
+		PlanColumnName: "max_drivers",
+		IsPeriodBased:  false,
+	},
+	"vehicles": {
+		TableName:      "vehicles",
+		ColumnName:     "vehicles_count",
+		PlanColumnName: "max_vehicles",
+		IsPeriodBased:  false,
+	},
+	"warehouses": {
+		TableName:      "warehouses",
+		ColumnName:     "warehouses_count",
+		PlanColumnName: "max_warehouses",
+		IsPeriodBased:  false,
+	},
+	"trips": {
+		TableName:      "trips",
+		ColumnName:     "trips_count",
+		PlanColumnName: "max_trips_per_month",
+		IsPeriodBased:  true, // Reset monthly
+	},
+}
+
+// getResourceMapping safely retrieves resource mapping from allowlist
+func getResourceMapping(resourceType string) (*ResourceMapping, error) {
+	mapping, exists := resourceMappings[resourceType]
+	if !exists {
+		return nil, fmt.Errorf("invalid resource type: %s", resourceType)
+	}
+	return &mapping, nil
+}
+
 // GetCompanyUsage retrieves usage for a company
 func (h *CompanyUsageHandler) GetCompanyUsage(c *gin.Context) {
 	companyID := c.Param("company_id")
@@ -84,6 +136,8 @@ func (h *CompanyUsageHandler) GetCompanyUsage(c *gin.Context) {
 }
 
 // GetUsageWithQuota returns usage with quota limits
+// SECURITY FIX: Always count LIVE to prevent stale data issues
+// company_usage table is for billing/reporting snapshots only
 func (h *CompanyUsageHandler) GetUsageWithQuota(c *gin.Context) {
 	companyID := c.Param("company_id")
 	companyUUID, err := uuid.Parse(companyID)
@@ -128,43 +182,16 @@ func (h *CompanyUsageHandler) GetUsageWithQuota(c *gin.Context) {
 		return
 	}
 
-	// Get current usage from company_usage table (faster)
-	// First, try to get from company_usage table
-	var usage models.CompanyUsage
-	var usageFound bool
+	// SECURITY FIX: ALWAYS calculate LIVE usage for quota enforcement
+	// Do NOT use company_usage table (it's for billing snapshots only)
+	now := time.Now()
+	periodStartStr := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	periodEndStr := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 	
-	// Get subscription period
-	var periodStart, periodEnd time.Time
-	err = h.DB.QueryRow(`
-		SELECT start_date, end_date
-		FROM company_subscriptions
-		WHERE company_id = $1 AND status IN ('trial', 'active')
-		ORDER BY created_at DESC LIMIT 1
-	`, companyUUID).Scan(&periodStart, &periodEnd)
-	
-	if err == nil {
-		// Try to get usage from company_usage table
-		err = h.DB.QueryRow(`
-			SELECT trips_count, drivers_count, vehicles_count, warehouses_count, users_count, storage_used_gb
-			FROM company_usage
-			WHERE company_id = $1 AND period_start = $2
-		`, companyUUID, periodStart.Format("2006-01-02")).Scan(
-			&usage.TripsCount, &usage.DriversCount, &usage.VehiclesCount,
-			&usage.WarehousesCount, &usage.UsersCount, &usage.StorageUsedGB,
-		)
-		
-		if err == nil {
-			usageFound = true
-		}
-	}
-	
-	// Fallback: Calculate if not found in company_usage
-	if !usageFound {
-		now := time.Now()
-		periodStartStr := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-		periodEndStr := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-		usage = h.calculateCurrentUsage(companyUUID, periodStartStr, periodEndStr)
-	}
+	fmt.Printf("🔍 [GetUsageWithQuota] Calculating LIVE usage for company: %s\n", companyUUID)
+	usage := h.calculateLiveUsage(companyUUID, periodStartStr, periodEndStr)
+	fmt.Printf("📊 [GetUsageWithQuota] Live usage: users=%d, drivers=%d, vehicles=%d, warehouses=%d, trips=%d\n",
+		usage.UsersCount, usage.DriversCount, usage.VehiclesCount, usage.WarehousesCount, usage.TripsCount)
 
 	// Calculate percentages
 	response := gin.H{
@@ -197,39 +224,37 @@ func (h *CompanyUsageHandler) GetUsageWithQuota(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// Helper function to calculate current usage
-func (h *CompanyUsageHandler) calculateCurrentUsage(companyID uuid.UUID, periodStart, periodEnd string) models.CompanyUsage {
+// calculateLiveUsage counts directly from source tables (LIVE data)
+// This is used for quota enforcement to ensure accurate, real-time counts
+func (h *CompanyUsageHandler) calculateLiveUsage(companyID uuid.UUID, periodStart, periodEnd string) models.CompanyUsage {
 	usage := models.CompanyUsage{
 		CompanyID:   companyID,
 		PeriodStart: periodStart,
 		PeriodEnd:   periodEnd,
 	}
 
-	// Count trips in period
+	// Count trips in current period (period-based resource)
 	h.DB.QueryRow(`
 		SELECT COUNT(*) FROM trips 
 		WHERE company_id = $1 AND created_at >= $2 AND created_at < $3
 	`, companyID, periodStart, periodEnd).Scan(&usage.TripsCount)
 
-	// Count active drivers
+	// Count active resources (cumulative resources)
 	h.DB.QueryRow(`
 		SELECT COUNT(*) FROM drivers 
 		WHERE company_id = $1 AND status = 'active'
 	`, companyID).Scan(&usage.DriversCount)
 
-	// Count active vehicles
 	h.DB.QueryRow(`
 		SELECT COUNT(*) FROM vehicles 
 		WHERE company_id = $1 AND status = 'active'
 	`, companyID).Scan(&usage.VehiclesCount)
 
-	// Count active warehouses
 	h.DB.QueryRow(`
 		SELECT COUNT(*) FROM warehouses 
 		WHERE company_id = $1 AND status = 'active'
 	`, companyID).Scan(&usage.WarehousesCount)
 
-	// Count active users
 	h.DB.QueryRow(`
 		SELECT COUNT(*) FROM users 
 		WHERE company_id = $1 AND status = 'active'
@@ -239,6 +264,12 @@ func (h *CompanyUsageHandler) calculateCurrentUsage(companyID uuid.UUID, periodS
 	usage.StorageUsedGB = 0
 
 	return usage
+}
+
+// calculateCurrentUsage is kept for backward compatibility (billing/reporting)
+// For quota enforcement, use calculateLiveUsage instead
+func (h *CompanyUsageHandler) calculateCurrentUsage(companyID uuid.UUID, periodStart, periodEnd string) models.CompanyUsage {
+	return h.calculateLiveUsage(companyID, periodStart, periodEnd)
 }
 
 // Helper to calculate percentage
@@ -257,6 +288,8 @@ func (h *CompanyUsageHandler) calculatePercentage(current, max int) float64 {
 }
 
 // CheckQuota checks if company can perform an action
+// SECURITY FIX: Uses allowlist to prevent SQL injection
+// ACCURACY FIX: Always counts LIVE data from source tables
 func (h *CompanyUsageHandler) CheckQuota(c *gin.Context) {
 	companyID := c.Param("company_id")
 	resourceType := c.Query("resource_type") // trips, drivers, vehicles, etc.
@@ -267,45 +300,60 @@ func (h *CompanyUsageHandler) CheckQuota(c *gin.Context) {
 		return
 	}
 
-	// Get quota limits
+	// SECURITY FIX: Validate resource type with allowlist (prevents SQL injection)
+	mapping, err := getResourceMapping(resourceType)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Get quota limits (SAFE - using mapped column name from allowlist)
 	var maxLimit int
-	err = h.DB.QueryRow(fmt.Sprintf(`
-		SELECT sp.max_%s
+	query := fmt.Sprintf(`
+		SELECT sp.%s
 		FROM company_subscriptions cs
 		JOIN subscription_plans sp ON cs.plan_id = sp.id
 		WHERE cs.company_id = $1 AND cs.status IN ('trial', 'active')
 		ORDER BY cs.created_at DESC
 		LIMIT 1
-	`, resourceType), companyUUID).Scan(&maxLimit)
-
+	`, mapping.PlanColumnName) // Safe - from allowlist
+	
+	err = h.DB.QueryRow(query, companyUUID).Scan(&maxLimit)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "No active subscription"})
 		return
 	}
 
-	// Get current count
+	// ACCURACY FIX: Get LIVE current count from source tables
 	var currentCount int
-	tableName := resourceType
-	if resourceType == "trips_per_month" {
+	if mapping.IsPeriodBased {
+		// Period-based resources (trips) - count only current period
 		now := time.Now()
 		periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-		h.DB.QueryRow(`
-			SELECT COUNT(*) FROM trips 
+		countQuery := fmt.Sprintf(`
+			SELECT COUNT(*) FROM %s 
 			WHERE company_id = $1 AND created_at >= $2
-		`, companyUUID, periodStart).Scan(&currentCount)
+		`, mapping.TableName) // Safe - from allowlist
+		h.DB.QueryRow(countQuery, companyUUID, periodStart).Scan(&currentCount)
 	} else {
-		h.DB.QueryRow(fmt.Sprintf(`
+		// Cumulative resources (users, drivers, vehicles, warehouses)
+		countQuery := fmt.Sprintf(`
 			SELECT COUNT(*) FROM %s 
 			WHERE company_id = $1 AND status = 'active'
-		`, tableName), companyUUID).Scan(&currentCount)
+		`, mapping.TableName) // Safe - from allowlist
+		h.DB.QueryRow(countQuery, companyUUID).Scan(&currentCount)
 	}
 
 	canAdd := maxLimit == -1 || currentCount < maxLimit
+	remaining := maxLimit - currentCount
+	if maxLimit == -1 {
+		remaining = -1 // Unlimited
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"can_add":       canAdd,
 		"current_count": currentCount,
 		"max_limit":     maxLimit,
-		"remaining":     maxLimit - currentCount,
+		"remaining":     remaining,
 	})
 }

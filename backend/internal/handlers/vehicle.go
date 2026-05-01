@@ -19,7 +19,7 @@ type VehicleHandler struct {
 	UsageService *services.UsageService
 }
 
-// GetVehicles retrieves all vehicles
+// GetVehicles retrieves all vehicles with optional warehouse filtering
 func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	// Get company ID from context for company isolation
 	var userCompanyID *uuid.UUID
@@ -30,10 +30,18 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	}
 
 	status := c.Query("status")
+	warehouseID := c.Query("warehouse_id") // ⭐ NEW: Filter by current warehouse location
 
+	// ⭐ Join with vehicle_runtime_states to get current warehouse location
 	query := `
-		SELECT id, license_plate, vehicle_type, payload_capacity, status, created_at, updated_at, company_id
-		FROM vehicles
+		SELECT 
+			v.id, v.license_plate, v.vehicle_type, v.payload_capacity, v.status, 
+			v.created_at, v.updated_at, v.company_id,
+			vrs.current_warehouse_id,
+			vd.driver_id
+		FROM vehicles v
+		LEFT JOIN vehicle_runtime_states vrs ON v.id = vrs.vehicle_id
+		LEFT JOIN vehicle_drivers vd ON v.id = vd.vehicle_id AND vd.role = 'primary'
 		WHERE 1=1
 	`
 
@@ -42,18 +50,28 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 
 	// Filter by company for company isolation
 	if userCompanyID != nil {
-		query += fmt.Sprintf(" AND company_id = $%d", argPos)
+		query += fmt.Sprintf(" AND v.company_id = $%d", argPos)
 		args = append(args, *userCompanyID)
 		argPos++
 	}
 
 	if status != "" {
-		query += fmt.Sprintf(" AND status = $%d", argPos)
+		query += fmt.Sprintf(" AND v.status = $%d", argPos)
 		args = append(args, status)
 		argPos++
 	}
 
-	query += " ORDER BY created_at DESC"
+	// ⭐ NEW: Filter by warehouse location
+	if warehouseID != "" {
+		warehouseUUID, err := uuid.Parse(warehouseID)
+		if err == nil {
+			query += fmt.Sprintf(" AND vrs.current_warehouse_id = $%d", argPos)
+			args = append(args, warehouseUUID)
+			argPos++
+		}
+	}
+
+	query += " ORDER BY v.created_at DESC"
 
 	rows, err := h.DB.Query(query, args...)
 	if err != nil {
@@ -66,14 +84,22 @@ func (h *VehicleHandler) GetVehicles(c *gin.Context) {
 	for rows.Next() {
 		var vehicle models.Vehicle
 		var companyID *uuid.UUID
+		var currentWarehouseID *uuid.UUID
+		var driverID *uuid.UUID
+		
 		err := rows.Scan(
 			&vehicle.ID, &vehicle.LicensePlate, &vehicle.VehicleType,
 			&vehicle.PayloadCapacity, &vehicle.Status,
 			&vehicle.CreatedAt, &vehicle.UpdatedAt, &companyID,
+			&currentWarehouseID, &driverID,
 		)
 		if err != nil {
 			continue
 		}
+		
+		// ⭐ Set driver_id if available
+		vehicle.CurrentDriverID = driverID
+		
 		vehicles = append(vehicles, vehicle)
 	}
 

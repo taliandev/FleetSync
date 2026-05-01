@@ -1,6 +1,7 @@
 'use client'
 
 import { useLanguage } from '@/contexts/LanguageContext'
+import AnimatedGrid from './AnimatedGrid'
 
 export default function PainPoints() {
   const { t } = useLanguage()
@@ -73,10 +74,7 @@ export default function PainPoints() {
     <section className="py-24 md:py-32 bg-gradient-to-b from-gray-50 to-white relative overflow-hidden">
       {/* Background Pattern */}
       <div className="absolute inset-0 opacity-5">
-        <div className="absolute inset-0" style={{
-          backgroundImage: 'radial-gradient(circle at 1px 1px, black 1px, transparent 0)',
-          backgroundSize: '40px 40px'
-        }} />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,black_1px,transparent_0)] bg-[length:40px_40px]"></div>
       </div>
 
       <div className="container mx-auto px-6 relative z-10">
@@ -167,7 +165,10 @@ export default function PainPoints() {
           {/* Bottom CTA */}
           <div className="text-center mt-16">
             <p className="text-gray-600 mb-6">{t('pain.bottom')}</p>
-            <button className="px-8 py-4 bg-black text-white font-semibold rounded-full hover:bg-gray-900 transition-all hover:scale-105 shadow-lg hover:shadow-xl">
+            <button 
+              className="px-8 py-4 bg-black text-white font-semibold rounded-full hover:bg-gray-900 transition-all hover:scale-105 shadow-lg hover:shadow-xl"
+              aria-label={t('pain.cta')}
+            >
               {t('pain.cta')}
             </button>
           </div>

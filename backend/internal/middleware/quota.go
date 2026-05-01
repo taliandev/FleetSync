@@ -26,10 +26,14 @@ func QuotaMiddleware(quotaService *services.QuotaService, resourceType string) g
 		result, err := quotaService.CheckQuota(companyID, resourceType)
 		
 		if err != nil {
-			// Log error but don't block request (fail open)
-			// In production, you might want to fail closed (block request)
-			fmt.Printf("[QuotaMiddleware] Error checking quota: %v\n", err)
-			c.Next()
+			// SECURITY FIX: Fail closed - block request on error
+			fmt.Printf("[QuotaMiddleware] ❌ Error checking quota: %v - BLOCKING REQUEST\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error":   "quota_check_failed",
+				"message": "Unable to verify quota limits. Please contact support.",
+				"details": err.Error(),
+			})
+			c.Abort()
 			return
 		}
 		

@@ -127,17 +127,16 @@ func (s *QuotaService) CheckQuota(companyID uuid.UUID, resourceType string) (*Qu
 	// 1. Get limits from cache
 	limits, err := s.GetQuotaLimits(companyID)
 	if err != nil {
-		// Handle missing subscription gracefully
+		// SECURITY FIX: No subscription = REJECT, not unlimited
 		if err == sql.ErrNoRows || err.Error() == fmt.Sprintf("no active subscription found for company %s", companyID) {
-			// Return unlimited quota
-			fmt.Printf("[QuotaService] No subscription for company %s, returning unlimited quota\n", companyID)
+			fmt.Printf("[QuotaService] ❌ No subscription for company %s - REJECTING\n", companyID)
 			return &QuotaCheckResult{
-				CanCreate:    true,
+				CanCreate:    false,
 				CurrentUsage: 0,
-				Limit:        -1,
-				Percentage:   0,
+				Limit:        0,
+				Percentage:   100,
 				ResourceType: resourceType,
-			}, nil
+			}, fmt.Errorf("no active subscription found")
 		}
 		return nil, err
 	}
@@ -270,12 +269,9 @@ func (s *QuotaService) AtomicIncrementWithCheck(tx *sql.Tx, companyID uuid.UUID,
 	err := tx.QueryRow(limitQuery, companyID).Scan(&subscriptionID, &periodStart, &periodEnd, &maxLimit)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			// No active subscription - use unlimited quota (allow creation)
-			fmt.Printf("[QuotaService] WARNING: No subscription for company %s, using unlimited quota\n", companyID)
-			maxLimit = -1 // Unlimited
-			subscriptionID = uuid.Nil
-			periodStart = time.Now()
-			periodEnd = time.Now().AddDate(0, 1, 0)
+			// SECURITY FIX: No active subscription = REJECT, not unlimited
+			fmt.Printf("[QuotaService] ❌ No active subscription for company %s - REJECTING\n", companyID)
+			return fmt.Errorf("quota_exceeded: no active subscription found")
 		} else {
 			return fmt.Errorf("failed to get subscription: %w", err)
 		}

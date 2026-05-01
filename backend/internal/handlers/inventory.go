@@ -628,3 +628,20 @@ func abs(n int) int {
 	}
 	return n
 }
+
+
+// GetInventoryByWarehouseQuery retrieves inventory using warehouse_id from query parameter
+// This is an alias for backward compatibility with frontend calls using ?warehouse_id=...
+func (h *InventoryHandler) GetInventoryByWarehouseQuery(c *gin.Context) {
+	warehouseID := c.Query("warehouse_id")
+	if warehouseID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "warehouse_id query parameter is required"})
+		return
+	}
+	
+	// Set the warehouse ID as a URL parameter so the main handler can process it
+	c.Params = append(c.Params, gin.Param{Key: "id", Value: warehouseID})
+	
+	// Call the main handler
+	h.GetInventoryByWarehouse(c)
+}

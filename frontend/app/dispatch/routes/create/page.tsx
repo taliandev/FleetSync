@@ -85,7 +85,7 @@ export default function CreateRoutePage() {
 
       await createRoute(data)
       success('Tạo tuyến đường thành công!')
-      setTimeout(() => router.push('/manager/routes'), 1500)
+      setTimeout(() => router.push('/dispatch/routes'), 1500)
     } catch (err: any) {
       error(err.response?.data?.error || 'Có lỗi xảy ra khi tạo tuyến đường')
     } finally {

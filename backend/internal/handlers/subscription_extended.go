@@ -103,6 +103,10 @@ func (h *SubscriptionExtendedHandler) UpgradeSubscription(c *gin.Context) {
 		"payment_type":    "upgrade",
 		"description":     fmt.Sprintf("Upgrade to %s plan", newPlanName),
 		"idempotency_key": uuid.New().String(),
+		"metadata": map[string]string{
+			"new_plan_id": req.NewPlanID,
+			"old_plan_id": currentSub.PlanID.String(),
+		},
 	}
 
 	jsonData, _ := json.Marshal(checkoutReq)

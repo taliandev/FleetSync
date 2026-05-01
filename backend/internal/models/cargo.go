@@ -39,7 +39,7 @@ type CreateTripWithCargoRequest struct {
 	DriverID               uuid.UUID    `json:"driver_id" binding:"required"`
 	OriginWarehouseID      uuid.UUID    `json:"origin_warehouse_id" binding:"required"`
 	DestinationWarehouseID uuid.UUID    `json:"destination_warehouse_id" binding:"required"`
-	RouteID                *uuid.UUID   `json:"route_id"`
+	RouteID                NullableUUID `json:"route_id"`
 	ScheduledStartTime     string       `json:"scheduled_start_time" binding:"required"`
 	ScheduledEndTime       string       `json:"scheduled_end_time" binding:"required"`
 	Notes                  *string      `json:"notes"`

@@ -75,16 +75,29 @@ type CreateLoadingPODRequest struct {
 }
 
 type CreateDeliveryPODRequest struct {
-	TripID             string   `json:"trip_id" binding:"required"`
-	DeliveryPhotos     []string `json:"delivery_photos" binding:"required"`
-	RecipientName      string   `json:"recipient_name" binding:"required"`
-	RecipientPosition  string    `json:"recipient_position"`
-	RecipientIDPhoto   string    `json:"recipient_id_photo"`
-	RecipientSignature string    `json:"recipient_signature" binding:"required"`
-	DeliveryNotes      string    `json:"delivery_notes"`
-	LocationLat        float64   `json:"location_lat" binding:"required"`
-	LocationLng        float64   `json:"location_lng" binding:"required"`
-	ScannedBarcodes    []string  `json:"scanned_barcodes"`
+	TripID             string                    `json:"trip_id" binding:"required"`
+	DeliveryPhotos     []string                  `json:"delivery_photos" binding:"required"`
+	RecipientName      string                    `json:"recipient_name" binding:"required"`
+	RecipientPosition  string                    `json:"recipient_position"`
+	RecipientIDPhoto   string                    `json:"recipient_id_photo"`
+	RecipientSignature string                    `json:"recipient_signature" binding:"required"`
+	DeliveryNotes      string                    `json:"delivery_notes"`
+	LocationLat        float64                   `json:"location_lat" binding:"required"`
+	LocationLng        float64                   `json:"location_lng" binding:"required"`
+	ScannedBarcodes    []string                  `json:"scanned_barcodes"`
+	// Partial Delivery Support (W2W Transfer Request System)
+	CargoItems         []PartialDeliveryItem     `json:"cargo_items"` // Optional: if not provided, assumes full delivery
+}
+
+// PartialDeliveryItem represents delivery status for each cargo item
+type PartialDeliveryItem struct {
+	ProductID        string `json:"product_id" binding:"required"`
+	DeliveredQty     int    `json:"delivered_qty" binding:"required,min=0"`
+	DamagedQty       int    `json:"damaged_qty" binding:"min=0"`
+	LostQty          int    `json:"lost_qty" binding:"min=0"`
+	DamageReason     string `json:"damage_reason"`     // Required if damaged_qty > 0
+	DamagePhotos     []string `json:"damage_photos"`   // Photos of damaged items
+	LostReason       string `json:"lost_reason"`       // Required if lost_qty > 0
 }
 
 type PODResponse struct {

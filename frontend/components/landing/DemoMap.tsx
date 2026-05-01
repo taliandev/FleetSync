@@ -1,24 +1,14 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-
-// Demo vehicle locations in Vietnam
-const demoVehicles = [
-  { id: 1, lat: 21.0285, lng: 105.8542, name: 'Hà Nội', speed: 45, active: true },
-  { id: 2, lat: 16.0544, lng: 108.2022, name: 'Đà Nẵng', speed: 60, active: true },
-  { id: 3, lat: 10.8231, lng: 106.6297, name: 'TP.HCM', speed: 35, active: true },
-  { id: 4, lat: 12.2388, lng: 109.1967, name: 'Nha Trang', speed: 0, active: false },
-  { id: 5, lat: 20.8449, lng: 106.6881, name: 'Hải Phòng', speed: 50, active: true },
-  { id: 6, lat: 11.9404, lng: 108.4583, name: 'Đà Lạt', speed: 40, active: true },
-  { id: 7, lat: 15.8801, lng: 108.3380, name: 'Quảng Ngãi', speed: 0, active: false },
-  { id: 8, lat: 13.7563, lng: 109.2177, name: 'Quy Nhơn', speed: 55, active: true },
-]
+import { DEMO_VEHICLES } from '@/lib/constants/demo-data'
 
 export default function DemoMap() {
   const mapRef = useRef<L.Map | null>(null)
   const markersRef = useRef<L.Marker[]>([])
+  const [isMapActive, setIsMapActive] = useState(false)
 
   useEffect(() => {
     if (typeof window === 'undefined' || mapRef.current) return
@@ -27,6 +17,10 @@ export default function DemoMap() {
     const map = L.map('demo-map', {
       zoomControl: false,
       attributionControl: false,
+      scrollWheelZoom: false, // Disable scroll zoom by default
+      doubleClickZoom: true,
+      touchZoom: true,
+      dragging: true,
     }).setView([16.0544, 108.2022], 6)
 
     // Add tile layer
@@ -36,7 +30,7 @@ export default function DemoMap() {
 
 
     // Add demo markers
-    demoVehicles.forEach((vehicle) => {
+    DEMO_VEHICLES.forEach((vehicle) => {
       const iconHtml = vehicle.active
         ? `
           <div class="relative">
@@ -102,9 +96,41 @@ export default function DemoMap() {
     }
   }, [])
 
+  const handleMapDoubleClick = () => {
+    setIsMapActive(true)
+    if (mapRef.current) {
+      mapRef.current.scrollWheelZoom.enable()
+    }
+  }
+
+  const handleOverlayDoubleClick = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    handleMapDoubleClick()
+  }
+
   return (
     <>
-      <div id="demo-map" className="w-full h-full" />
+      <div className="relative w-full h-full">
+        <div id="demo-map" className="w-full h-full" />
+        
+        {/* Overlay to prevent accidental scroll zoom */}
+        {!isMapActive && (
+          <div 
+            className="absolute inset-0 bg-transparent cursor-pointer z-[400] flex items-center justify-center group"
+            onDoubleClick={handleOverlayDoubleClick}
+          >
+            <div className="bg-black/80 backdrop-blur-sm px-6 py-3 rounded-full border border-white/20 text-white text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+              <div className="flex items-center gap-2">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" />
+                </svg>
+                Double-click to interact with map
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      
       <style jsx global>{`
         .custom-demo-marker {
           background: transparent;

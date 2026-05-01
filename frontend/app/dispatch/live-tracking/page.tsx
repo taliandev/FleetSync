@@ -57,38 +57,60 @@ export default function DispatchLiveTrackingPage() {
         return
       }
 
+      console.log(`[LiveTracking] Connecting WebSocket for trip ${trip.id}`)
       const ws = new WebSocket(`${wsBase}/ws/trips/${trip.id}/stream?token=${encodeURIComponent(authToken)}`)
       socketsRef.current[trip.id] = ws
+
+      ws.onopen = () => {
+        console.log(`[LiveTracking] WebSocket connected for trip ${trip.id}`)
+      }
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data)
+          console.log(`[LiveTracking] RAW message for trip ${trip.id}:`, JSON.stringify(data, null, 2))
+          
           if (data?.type === 'trip_location') {
+            // Backend sends BOTH formats:
+            // 1. Nested: {payload: {latitude, longitude}}  <- WebSocket realtime
+            // 2. Flat: {latitude, longitude}               <- Initial load from Redis/DB
+            const payload = data.payload || data
+            
             const location = {
               id: `${trip.id}-${Date.now()}`,
               trip_id: data.trip_id,
-              latitude: data.payload?.latitude,
-              longitude: data.payload?.longitude,
-              speed: data.payload?.speed ?? null,
-              heading: data.payload?.heading ?? null,
-              accuracy: data.payload?.accuracy ?? null,
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              speed: payload.speed ?? null,
+              heading: payload.heading ?? null,
+              accuracy: payload.accuracy ?? null,
               recorded_at: data.recorded_at,
             }
-            setLatestLocations((prev) => ({
-              ...prev,
-              [trip.id]: location,
-            }))
+            console.log(`[LiveTracking] Parsed location:`, location)
+            console.log(`[LiveTracking] Is valid? lat=${location.latitude}, lng=${location.longitude}`)
+            
+            setLatestLocations((prev) => {
+              const updated = {
+                ...prev,
+                [trip.id]: location,
+              }
+              console.log(`[LiveTracking] Updated locations state:`, updated)
+              return updated
+            })
+          } else {
+            console.warn(`[LiveTracking] Unknown message type:`, data?.type)
           }
         } catch (error) {
-          console.error('Failed to parse tracking message', error)
+          console.error('[LiveTracking] Failed to parse tracking message', error, event.data)
         }
       }
 
       ws.onerror = (error) => {
-        console.error(`WebSocket error for trip ${trip.id}`, error)
+        console.error(`[LiveTracking] WebSocket error for trip ${trip.id}`, error)
       }
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
+        console.log(`[LiveTracking] WebSocket closed for trip ${trip.id}`, event.code, event.reason)
         delete socketsRef.current[trip.id]
       }
     })
@@ -110,16 +132,28 @@ export default function DispatchLiveTrackingPage() {
       await Promise.all(
         active.map(async (trip: any) => {
           try {
+            console.log(`[LiveTracking] Loading last location for trip ${trip.id}`)
             const location = await getTripLastLocation(trip.id)
+            console.log(`[LiveTracking] Last location for trip ${trip.id}:`, location)
             if (location) {
               updates[trip.id] = location
             }
           } catch (error) {
-            console.error(`Failed to load last location for trip ${trip.id}`, error)
+            console.error(`[LiveTracking] Failed to load last location for trip ${trip.id}`, error)
           }
         })
       )
 
+      console.log(`[LiveTracking] Initial locations loaded:`, updates)
+      console.log(`[LiveTracking] Location details:`, Object.entries(updates).map(([tripId, loc]) => ({
+        tripId,
+        lat: loc.latitude,
+        lng: loc.longitude,
+        isValid: loc.latitude !== 0 && loc.longitude !== 0 && 
+                loc.latitude >= -90 && loc.latitude <= 90 &&
+                loc.longitude >= -180 && loc.longitude <= 180
+      })))
+      
       if (Object.keys(updates).length > 0) {
         setLatestLocations((prev) => ({ ...prev, ...updates }))
       }

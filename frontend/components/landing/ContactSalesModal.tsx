@@ -59,25 +59,27 @@ export default function ContactSalesModal({ isOpen, onClose, selectedPlan }: Con
       
       setSubmitted(true)
       
-      // Reset form after 3 seconds and close
-      setTimeout(() => {
-        setFormData({
-          name: '',
-          company: '',
-          email: '',
-          phone: '',
-          plan: '',
-          message: '',
-        })
-        setSubmitted(false)
-        onClose()
-      }, 3000)
+      // Don't auto-close - let user close manually
+      // User has full control over when to close the modal
     } catch (error) {
       console.error('Error submitting form:', error)
       alert('Có lỗi xảy ra. Vui lòng thử lại sau.')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const handleClose = () => {
+    setFormData({
+      name: '',
+      company: '',
+      email: '',
+      phone: '',
+      plan: '',
+      message: '',
+    })
+    setSubmitted(false)
+    onClose()
   }
 
   return (
@@ -104,11 +106,11 @@ export default function ContactSalesModal({ isOpen, onClose, selectedPlan }: Con
             Để lại thông tin, chúng tôi sẽ liên hệ trong vòng 24h
           </p>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="absolute right-6 top-6 rounded-full p-2 hover:bg-gray-100 transition-colors"
-            aria-label="Close"
+            aria-label="Đóng modal"
           >
-            <svg className="h-6 w-6 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="h-6 w-6 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
@@ -124,6 +126,7 @@ export default function ContactSalesModal({ isOpen, onClose, selectedPlan }: Con
                           fill="none"
                           stroke="currentColor"
                           viewBox="0 0 24 24"
+                          aria-hidden="true"
                         >
                           <path
                             strokeLinecap="round"
@@ -136,11 +139,18 @@ export default function ContactSalesModal({ isOpen, onClose, selectedPlan }: Con
                       <h3 className="mb-2 text-2xl font-bold text-black">
                         Đã gửi thành công!
                       </h3>
-                      <p className="text-gray-600">
+                      <p className="text-gray-600 mb-8">
                         Đội ngũ Sales sẽ liên hệ với bạn sớm nhất.
                         <br />
                         Cảm ơn bạn đã quan tâm đến SLog!
                       </p>
+                      <button
+                        onClick={handleClose}
+                        className="px-8 py-3 bg-black text-white rounded-full font-semibold hover:bg-gray-900 transition-colors"
+                        aria-label="Đóng modal"
+                      >
+                        Đóng
+                      </button>
                     </div>
                   ) : (
                     <form onSubmit={handleSubmit} className="space-y-6">

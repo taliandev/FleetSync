@@ -203,12 +203,19 @@ func (s *Service) persistWorker(ctx context.Context) {
 }
 
 func (s *Service) persistToDatabase(ctx context.Context, req persistRequest) error {
+	// Get company_id from trips table
+	var companyID uuid.UUID
+	err := s.db.QueryRowContext(ctx, "SELECT company_id FROM trips WHERE id = $1", req.tripID).Scan(&companyID)
+	if err != nil {
+		return fmt.Errorf("failed to get company_id for trip: %w", err)
+	}
+
 	query := `
-		INSERT INTO gps_locations (trip_id, latitude, longitude, speed, heading, accuracy, recorded_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO gps_locations (trip_id, company_id, latitude, longitude, speed, heading, accuracy, recorded_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
-	_, err := s.db.ExecContext(ctx, query,
-		req.tripID, req.latitude, req.longitude, req.speed, req.heading, req.accuracy, req.recorded,
+	_, err = s.db.ExecContext(ctx, query,
+		req.tripID, companyID, req.latitude, req.longitude, req.speed, req.heading, req.accuracy, req.recorded,
 	)
 	return err
 }

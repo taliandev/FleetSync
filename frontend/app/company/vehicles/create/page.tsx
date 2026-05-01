@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createVehicle } from '@/lib/api'
+import { handleQuotaError, getErrorMessage } from '@/lib/quota-error-handler'
 import Toast from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
 
@@ -46,7 +47,16 @@ export default function CreateVehiclePage() {
       success('Tạo xe thành công!')
       setTimeout(() => router.push('/company/vehicles'), 1500)
     } catch (err: any) {
-      error(err.response?.data?.error || 'Không thể tạo xe')
+      // Handle quota exceeded error
+      const isQuotaError = handleQuotaError(err, 'vehicles', {
+        onError: error,
+        router,
+      })
+      
+      // If not quota error, show generic error
+      if (!isQuotaError) {
+        error(getErrorMessage(err, 'Không thể tạo xe'))
+      }
     } finally {
       setLoading(false)
     }

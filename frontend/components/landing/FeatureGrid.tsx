@@ -7,7 +7,6 @@ import {
   MessageSquare,
   Package,
   Fuel,
-  ArrowUpRight,
 } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 
@@ -89,39 +88,37 @@ export default function FeatureGrid() {
             </p>
           </div>
 
-          {/* Features Grid */}
+          {/* Staggered Grid - 3 columns with offset */}
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {features.map((feature, index) => {
+            {/* Row 1 - Normal position */}
+            {features.slice(0, 3).map((feature, index) => {
               const Icon = feature.icon
 
               return (
                 <div
                   key={index}
-                  className="group relative overflow-hidden rounded-2xl border border-black/10 bg-white p-8 shadow-sm transition-all duration-500 hover:border-black hover:shadow-2xl hover:-translate-y-1"
+                  className="group relative overflow-hidden rounded-3xl border border-black/10 bg-white p-8 shadow-sm transition-all duration-500 hover:border-black hover:shadow-2xl hover:-translate-y-1"
                 >
                   {/* Category badge */}
-                  <div className="mb-6 flex items-center justify-between">
-                    <span className="rounded-full bg-black/5 px-3 py-1 text-xs font-medium text-black/60 transition-colors group-hover:bg-black group-hover:text-white">
+                  <div className="mb-4">
+                    <span className="inline-block rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 uppercase tracking-wider">
                       {feature.category}
                     </span>
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/5 opacity-0 transition-all group-hover:opacity-100">
-                      <ArrowUpRight className="h-4 w-4 text-black" />
-                    </div>
                   </div>
 
                   {/* Icon */}
                   <div className="mb-6">
-                    <div className="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-black transition-all duration-500 group-hover:scale-110 group-hover:rotate-3">
+                    <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-black transition-all duration-500 group-hover:scale-110 group-hover:rotate-3">
                       <Icon className="h-7 w-7 text-white" />
                     </div>
                   </div>
 
                   {/* Content */}
-                  <h3 className="mb-3 text-2xl font-bold leading-tight text-black">
+                  <h3 className="mb-3 text-xl font-bold leading-tight text-black">
                     {feature.title}
                   </h3>
 
-                  <p className="mb-6 leading-relaxed text-gray-600">
+                  <p className="mb-6 text-sm leading-relaxed text-gray-600">
                     {feature.description}
                   </p>
 
@@ -130,7 +127,59 @@ export default function FeatureGrid() {
                     {feature.highlights.map((highlight, i) => (
                       <div key={i} className="flex items-center gap-2">
                         <div className="h-1 w-1 rounded-full bg-black"></div>
-                        <span className="text-sm font-medium text-black/70">
+                        <span className="text-xs font-medium text-black/70">
+                          {highlight}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Hover gradient overlay */}
+                  <div className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100">
+                    <div className="absolute inset-0 bg-gradient-to-br from-black/[0.02] to-transparent"></div>
+                  </div>
+                </div>
+              )
+            })}
+
+            {/* Row 2 - Offset down with translate-y */}
+            {features.slice(3, 6).map((feature, index) => {
+              const Icon = feature.icon
+
+              return (
+                <div
+                  key={index + 3}
+                  className="group relative overflow-hidden rounded-3xl border border-black/10 bg-white p-8 shadow-sm transition-all duration-500 hover:border-black hover:shadow-2xl hover:-translate-y-1 lg:translate-y-8"
+                >
+                  {/* Category badge */}
+                  <div className="mb-4">
+                    <span className="inline-block rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 uppercase tracking-wider">
+                      {feature.category}
+                    </span>
+                  </div>
+
+                  {/* Icon */}
+                  <div className="mb-6">
+                    <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-black transition-all duration-500 group-hover:scale-110 group-hover:rotate-3">
+                      <Icon className="h-7 w-7 text-white" />
+                    </div>
+                  </div>
+
+                  {/* Content */}
+                  <h3 className="mb-3 text-xl font-bold leading-tight text-black">
+                    {feature.title}
+                  </h3>
+
+                  <p className="mb-6 text-sm leading-relaxed text-gray-600">
+                    {feature.description}
+                  </p>
+
+                  {/* Highlights */}
+                  <div className="space-y-2">
+                    {feature.highlights.map((highlight, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <div className="h-1 w-1 rounded-full bg-black"></div>
+                        <span className="text-xs font-medium text-black/70">
                           {highlight}
                         </span>
                       </div>
@@ -145,8 +194,6 @@ export default function FeatureGrid() {
               )
             })}
           </div>
-
-         
         </div>
       </div>
     </section>

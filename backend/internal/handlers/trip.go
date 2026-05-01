@@ -422,10 +422,10 @@ func (h *TripHandler) GetTrip(c *gin.Context) {
 	c.JSON(http.StatusOK, t)
 }
 
-// CreateTrip creates a new trip (Manager/Admin only)
+// CreateTrip creates a new trip (Dispatcher only)
 func (h *TripHandler) CreateTrip(c *gin.Context) {
 	userID, _ := c.Get("user_id")
-	managerID := userID.(uuid.UUID)
+	dispatcherID := userID.(uuid.UUID)
 
 	// Get company ID from context
 	var userCompanyID *uuid.UUID
@@ -575,11 +575,12 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 
 	// Calculate estimated distance and duration from route if provided
 	var estimatedDistance, estimatedDuration sql.NullFloat64
-	if req.RouteID != nil && *req.RouteID != uuid.Nil {
+	routeIDPtr := req.RouteID.ToPointer()
+	if routeIDPtr != nil && *routeIDPtr != uuid.Nil {
 		h.DB.QueryRow(`
 			SELECT distance_km, estimated_duration_minutes 
 			FROM routes WHERE id = $1
-		`, req.RouteID).Scan(&estimatedDistance, &estimatedDuration)
+		`, routeIDPtr).Scan(&estimatedDistance, &estimatedDuration)
 	}
 
 	// Start transaction for trip creation with cargo
@@ -605,8 +606,8 @@ func (h *TripHandler) CreateTrip(c *gin.Context) {
 	var createdCode string
 	var createdAt time.Time
 	err = tx.QueryRow(query,
-		tripID, tripCode, *userCompanyID, req.VehicleID, req.DriverID, managerID,
-		req.OriginWarehouseID, req.DestinationWarehouseID, req.RouteID, "pending_acceptance",
+		tripID, tripCode, *userCompanyID, req.VehicleID, req.DriverID, dispatcherID,
+		req.OriginWarehouseID, req.DestinationWarehouseID, routeIDPtr, "pending_acceptance",
 		scheduledStart, scheduledEnd, estimatedDistance, estimatedDuration, req.Notes,
 	).Scan(&createdID, &createdCode, &createdAt)
 
@@ -903,10 +904,10 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 		_, _ = h.DB.Exec("UPDATE vehicles SET status = 'in_use' WHERE id = $1", vehicleID)
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'assigned' WHERE user_id = $1", driverID)
 		
-		// Notify manager
-		var managerID uuid.UUID
-		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
-			_ = CreateNotification(h.DB, managerID, "trip",
+		// Notify dispatcher
+		var dispatcherID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&dispatcherID) == nil {
+			_ = CreateNotification(h.DB, dispatcherID, "trip",
 				"Chuyến đi đã bắt đầu",
 				fmt.Sprintf("Chuyến %s đã bắt đầu lúc %s", tripCode, now.Format("15:04 02/01/2006")),
 				map[string]interface{}{"trip_id": tripUUID.String()})
@@ -918,12 +919,14 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 		_, _ = h.DB.Exec("UPDATE drivers SET status = 'available' WHERE user_id = $1", driverID)
 		
 		// AUTO STOCK MOVEMENT - Process cargo delivery
-		h.processCargoDelivery(tripUUID, originWarehouseID, destWarehouseID, userID.(uuid.UUID))
+		if err := processCargoDelivery(h.DB, tripUUID, originWarehouseID, destWarehouseID, userID.(uuid.UUID)); err != nil {
+			log.Printf("[UpdateTripStatus] WARNING: Failed to transfer inventory: %v", err)
+		}
 		
-		// Notify manager
-		var managerID uuid.UUID
-		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
-			_ = CreateNotification(h.DB, managerID, "trip",
+		// Notify dispatcher
+		var dispatcherID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&dispatcherID) == nil {
+			_ = CreateNotification(h.DB, dispatcherID, "trip",
 				"Chuyến đi hoàn thành",
 				fmt.Sprintf("Chuyến %s đã hoàn thành lúc %s", tripCode, now.Format("15:04 02/01/2006")),
 				map[string]interface{}{"trip_id": tripUUID.String()})
@@ -943,9 +946,9 @@ func (h *TripHandler) UpdateTripStatus(c *gin.Context) {
 			fmt.Sprintf("Chuyến %s đã bị hủy", tripCode),
 			map[string]interface{}{"trip_id": tripUUID.String()})
 		
-		var managerID uuid.UUID
-		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&managerID) == nil {
-			_ = CreateNotification(h.DB, managerID, "trip",
+		var dispatcherID uuid.UUID
+		if h.DB.QueryRow("SELECT manager_id FROM trips WHERE id = $1", tripUUID).Scan(&dispatcherID) == nil {
+			_ = CreateNotification(h.DB, dispatcherID, "trip",
 				"Chuyến đi bị hủy",
 				fmt.Sprintf("Chuyến %s đã bị hủy", tripCode),
 				map[string]interface{}{"trip_id": tripUUID.String()})
@@ -1218,126 +1221,9 @@ func (h *TripHandler) unreserveTripCargo(tripID, warehouseID uuid.UUID) error {
 	return err
 }
 
-// processCargoDelivery handles automatic stock movement when trip is completed
-func (h *TripHandler) processCargoDelivery(tripID, originWarehouseID, destWarehouseID, userID uuid.UUID) error {
-	fmt.Printf("[processCargoDelivery] Starting for trip: %s\n", tripID)
-	fmt.Printf("[processCargoDelivery] Origin: %s, Destination: %s\n", originWarehouseID, destWarehouseID)
-	
-	// Get all cargo items for this trip
-	rows, err := h.DB.Query(`
-		SELECT id, product_id, quantity, unit
-		FROM trip_cargo
-		WHERE trip_id = $1 AND status != 'cancelled'
-	`, tripID)
-	if err != nil {
-		fmt.Printf("[processCargoDelivery] ERROR: Failed to query cargo: %v\n", err)
-		return err
-	}
-	defer rows.Close()
-
-	tx, err := h.DB.Begin()
-	if err != nil {
-		fmt.Printf("[processCargoDelivery] ERROR: Failed to begin transaction: %v\n", err)
-		return err
-	}
-	defer tx.Rollback()
-
-	cargoCount := 0
-	for rows.Next() {
-		var cargoID, productID uuid.UUID
-		var quantity float64
-		var unit string
-
-		if err := rows.Scan(&cargoID, &productID, &quantity, &unit); err != nil {
-			fmt.Printf("[processCargoDelivery] ERROR: Failed to scan cargo row: %v\n", err)
-			return fmt.Errorf("failed to scan cargo: %w", err)
-		}
-
-		cargoCount++
-		fmt.Printf("[processCargoDelivery] Processing cargo %d: product=%s, quantity=%.0f\n", cargoCount, productID, quantity)
-
-		// NOTE: Origin warehouse stock was already reduced when POD Loading was created
-		// We only need to add to destination warehouse here
-
-		// 1. Increase stock at destination warehouse
-		// Check if inventory item exists
-		var existingID uuid.UUID
-		err = tx.QueryRow(`
-			SELECT id FROM inventory_items
-			WHERE warehouse_id = $1 AND product_id = $2
-		`, destWarehouseID, productID).Scan(&existingID)
-
-		if err == sql.ErrNoRows {
-			// Create new inventory item
-			fmt.Printf("[processCargoDelivery] Creating new inventory item at destination\n")
-			_, err = tx.Exec(`
-				INSERT INTO inventory_items (
-					id, warehouse_id, product_id, quantity, reserved_quantity,
-					created_at, updated_at
-				) VALUES ($1, $2, $3, $4, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-			`, uuid.New(), destWarehouseID, productID, int(quantity))
-			if err != nil {
-				fmt.Printf("[processCargoDelivery] ERROR: Failed to create destination inventory: %v\n", err)
-				return fmt.Errorf("failed to create destination inventory: %w", err)
-			}
-			fmt.Printf("[processCargoDelivery] ✓ Created new inventory at destination with quantity %d\n", int(quantity))
-		} else if err != nil {
-			fmt.Printf("[processCargoDelivery] ERROR: Failed to check destination inventory: %v\n", err)
-			return fmt.Errorf("failed to check destination inventory: %w", err)
-		} else {
-			// Update existing inventory
-			fmt.Printf("[processCargoDelivery] Updating existing inventory at destination\n")
-			_, err = tx.Exec(`
-				UPDATE inventory_items
-				SET quantity = quantity + $1,
-				    updated_at = CURRENT_TIMESTAMP
-				WHERE warehouse_id = $2 AND product_id = $3
-			`, int(quantity), destWarehouseID, productID)
-			if err != nil {
-				fmt.Printf("[processCargoDelivery] ERROR: Failed to update destination inventory: %v\n", err)
-				return fmt.Errorf("failed to update destination inventory: %w", err)
-			}
-			fmt.Printf("[processCargoDelivery] ✓ Added %d to destination warehouse\n", int(quantity))
-		}
-
-		// 2. Create stock movement IN record
-		_, err = tx.Exec(`
-			INSERT INTO stock_movements (
-				id, warehouse_id, product_id, movement_type, quantity,
-				from_warehouse_id, to_warehouse_id, trip_id,
-				reference_number, reason, created_by
-			) VALUES ($1, $2, $3, 'in', $4, $5, $6, $7, $8, $9, $10)
-		`, uuid.New(), destWarehouseID, productID, int(quantity),
-			originWarehouseID, destWarehouseID, tripID,
-			fmt.Sprintf("TRIP-%s", tripID.String()[:8]),
-			"Automatic stock movement - Trip completed", userID)
-		if err != nil {
-			fmt.Printf("[processCargoDelivery] ERROR: Failed to create IN movement: %v\n", err)
-			return fmt.Errorf("failed to create IN movement: %w", err)
-		}
-		fmt.Printf("[processCargoDelivery] ✓ Created IN movement record\n")
-
-		// 3. Update cargo status to delivered
-		_, err = tx.Exec(`
-			UPDATE trip_cargo
-			SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-			WHERE id = $1
-		`, cargoID)
-		if err != nil {
-			fmt.Printf("[processCargoDelivery] ERROR: Failed to update cargo status: %v\n", err)
-			return fmt.Errorf("failed to update cargo status: %w", err)
-		}
-		fmt.Printf("[processCargoDelivery] ✓ Updated cargo status to delivered\n")
-	}
-
-	if err := tx.Commit(); err != nil {
-		fmt.Printf("[processCargoDelivery] ERROR: Failed to commit transaction: %v\n", err)
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	fmt.Printf("[processCargoDelivery] SUCCESS: Processed %d cargo items\n", cargoCount)
-	return nil
-}
+// processCargoDelivery is now a standalone function in fuel_trip.go
+// It can be called from both TripHandler and FuelHandler
+// See: backend/internal/handlers/fuel_trip.go
 
 
 // AcceptTrip allows driver to accept a pending trip
@@ -1363,12 +1249,12 @@ func (h *TripHandler) AcceptTrip(c *gin.Context) {
 
 	// Get trip info
 	var currentStatus string
-	var driverID, managerID uuid.UUID
+	var driverID, dispatcherID uuid.UUID
 	var tripCode string
 	err = h.DB.QueryRow(`
 		SELECT status, driver_id, manager_id, trip_code
 		FROM trips WHERE id = $1
-	`, tripUUID).Scan(&currentStatus, &driverID, &managerID, &tripCode)
+	`, tripUUID).Scan(&currentStatus, &driverID, &dispatcherID, &tripCode)
 	
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
@@ -1410,14 +1296,86 @@ func (h *TripHandler) AcceptTrip(c *gin.Context) {
 	rowsAffected, _ := result.RowsAffected()
 	fmt.Printf("[AcceptTrip] Updated %d rows\n", rowsAffected)
 
-	// Notify manager
-	_ = CreateNotification(h.DB, managerID, "trip",
+	// Get warehouse info for notifications
+	var originWarehouseID uuid.UUID
+	var originWarehouseName string
+	var driverName string
+	h.DB.QueryRow(`
+		SELECT t.origin_warehouse_id, w.name, u.full_name
+		FROM trips t
+		JOIN warehouses w ON t.origin_warehouse_id = w.id
+		JOIN users u ON t.driver_id = u.id
+		WHERE t.id = $1
+	`, tripUUID).Scan(&originWarehouseID, &originWarehouseName, &driverName)
+
+	// Notify dispatcher
+	_ = CreateNotification(h.DB, dispatcherID, "trip",
 		"Tài xế đã chấp nhận chuyến",
-		fmt.Sprintf("Tài xế đã chấp nhận chuyến %s", tripCode),
+		fmt.Sprintf("Tài xế %s đã chấp nhận chuyến %s", driverName, tripCode),
 		map[string]interface{}{
 			"trip_id": tripUUID.String(),
 			"trip_code": tripCode,
 		})
+
+	// Get company_id for filtering
+	var companyID uuid.UUID
+	h.DB.QueryRow(`SELECT company_id FROM trips WHERE id = $1`, tripUUID).Scan(&companyID)
+
+	// Notify dispatcher (same company only)
+	fmt.Printf("[AcceptTrip] Querying dispatchers for company: %s\n", companyID)
+	dispatcherRows, _ := h.DB.Query(`
+		SELECT id, full_name FROM users WHERE role = 'dispatcher' AND company_id = $1 AND status = 'active'
+	`, companyID)
+	if dispatcherRows != nil {
+		defer dispatcherRows.Close()
+		dispatcherCount := 0
+		for dispatcherRows.Next() {
+			var dispatcherID uuid.UUID
+			var dispatcherName string
+			if dispatcherRows.Scan(&dispatcherID, &dispatcherName) == nil {
+				dispatcherCount++
+				fmt.Printf("[AcceptTrip] Sending notification to dispatcher: %s (%s)\n", dispatcherName, dispatcherID)
+				err := CreateNotification(h.DB, dispatcherID, "trip",
+					"Tài xế đã chấp nhận chuyến",
+					fmt.Sprintf("Tài xế %s đã chấp nhận chuyến %s", driverName, tripCode),
+					map[string]interface{}{
+						"trip_id": tripUUID.String(),
+						"trip_code": tripCode,
+					})
+				if err != nil {
+					fmt.Printf("[AcceptTrip] Failed to create notification: %v\n", err)
+				}
+			}
+		}
+		fmt.Printf("[AcceptTrip] Sent notification to %d dispatchers\n", dispatcherCount)
+	}
+
+	// Notify origin warehouse managers
+	whRows, _ := h.DB.Query(`
+		SELECT DISTINCT u.id 
+		FROM users u
+		WHERE u.role IN ('warehouse_manager', 'warehouse_staff')
+		AND $1 = ANY(u.warehouse_ids)
+		AND u.status = 'active'
+	`, originWarehouseID)
+	if whRows != nil {
+		defer whRows.Close()
+		for whRows.Next() {
+			var whManagerID uuid.UUID
+			if whRows.Scan(&whManagerID) == nil {
+				_ = CreateNotification(h.DB, whManagerID, "trip",
+					"Tài xế sẽ đến lấy hàng",
+					fmt.Sprintf("Tài xế %s đã chấp nhận chuyến %s và sẽ đến kho %s để lấy hàng", 
+						driverName, tripCode, originWarehouseName),
+					map[string]interface{}{
+						"trip_id": tripUUID.String(),
+						"trip_code": tripCode,
+						"warehouse": originWarehouseName,
+						"action_required": true,
+					})
+			}
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Đã chấp nhận chuyến đi",
@@ -1453,13 +1411,13 @@ func (h *TripHandler) RequestRejection(c *gin.Context) {
 
 	// Get trip info
 	var currentStatus string
-	var driverID, managerID, vehicleID uuid.UUID
+	var driverID, dispatcherID, vehicleID uuid.UUID
 	var tripCode string
 	var originWarehouseID uuid.UUID
 	err = h.DB.QueryRow(`
 		SELECT status, driver_id, manager_id, trip_code, vehicle_id, origin_warehouse_id
 		FROM trips WHERE id = $1
-	`, tripUUID).Scan(&currentStatus, &driverID, &managerID, &tripCode, &vehicleID, &originWarehouseID)
+	`, tripUUID).Scan(&currentStatus, &driverID, &dispatcherID, &tripCode, &vehicleID, &originWarehouseID)
 	
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Không tìm thấy chuyến đi"})
@@ -1508,8 +1466,8 @@ func (h *TripHandler) RequestRejection(c *gin.Context) {
 		"other":                  "Lý do khác",
 	}
 
-	// Notify manager for approval
-	_ = CreateNotification(h.DB, managerID, "trip_rejection_request",
+	// Notify dispatcher for approval
+	_ = CreateNotification(h.DB, dispatcherID, "trip_rejection_request",
 		"Tài xế yêu cầu từ chối chuyến",
 		fmt.Sprintf("Tài xế yêu cầu từ chối chuyến %s. Danh mục: %s. Lý do: %s", 
 			tripCode, categoryLabels[req.Category], req.Reason),
@@ -1667,4 +1625,180 @@ func (h *TripHandler) ApproveRejection(c *gin.Context) {
 			"status": "pending_acceptance",
 		})
 	}
+}
+
+// CreateTripInternal creates a trip with full validation (used by both manual and smart trip)
+// This is the unified trip creation logic
+func (h *TripHandler) CreateTripInternal(
+	req models.CreateTripRequest,
+	companyID uuid.UUID,
+	scheduledStart time.Time,
+	scheduledEnd time.Time,
+) (*models.Trip, error) {
+	
+	// Validate required fields
+	if req.VehicleID == uuid.Nil || req.DriverID == uuid.Nil {
+		return nil, fmt.Errorf("vehicle and driver are required")
+	}
+
+	if req.OriginWarehouseID == uuid.Nil || req.DestinationWarehouseID == uuid.Nil {
+		return nil, fmt.Errorf("origin and destination warehouses are required")
+	}
+
+	if req.OriginWarehouseID == req.DestinationWarehouseID {
+		return nil, fmt.Errorf("origin and destination must be different")
+	}
+
+	// Validate scheduled times
+	if scheduledEnd.Before(scheduledStart) {
+		return nil, fmt.Errorf("scheduled end must be after scheduled start")
+	}
+
+	if scheduledStart.Before(time.Now()) {
+		return nil, fmt.Errorf("scheduled start must be in the future")
+	}
+
+	// Check vehicle exists and is available
+	var vehicleStatus string
+	err := h.DB.QueryRow("SELECT status FROM vehicles WHERE id = $1", req.VehicleID).Scan(&vehicleStatus)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("vehicle not found")
+	}
+	if vehicleStatus != "available" {
+		return nil, fmt.Errorf("vehicle not available (status: %s)", vehicleStatus)
+	}
+
+	// Check driver exists and is available
+	var driverStatus string
+	err = h.DB.QueryRow("SELECT status FROM drivers WHERE user_id = $1", req.DriverID).Scan(&driverStatus)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("driver not found")
+	}
+	if driverStatus != "available" {
+		return nil, fmt.Errorf("driver not available (status: %s)", driverStatus)
+	}
+
+	// Check for vehicle conflicts
+	var conflictCount int
+	conflictQuery := `
+		SELECT COUNT(*) FROM trips 
+		WHERE vehicle_id = $1 
+		AND status IN ('assigned', 'in_progress', 'scheduled', 'pending_acceptance')
+		AND (
+			(scheduled_start_time <= $2 AND scheduled_end_time >= $2)
+			OR (scheduled_start_time <= $3 AND scheduled_end_time >= $3)
+			OR (scheduled_start_time >= $2 AND scheduled_end_time <= $3)
+		)
+	`
+	h.DB.QueryRow(conflictQuery, req.VehicleID, scheduledStart, scheduledEnd).Scan(&conflictCount)
+	if conflictCount > 0 {
+		return nil, fmt.Errorf("vehicle has conflicting trips at this time")
+	}
+
+	// Check for driver conflicts
+	h.DB.QueryRow(conflictQuery, req.DriverID, scheduledStart, scheduledEnd).Scan(&conflictCount)
+	if conflictCount > 0 {
+		return nil, fmt.Errorf("driver has conflicting trips at this time")
+	}
+
+	// Check if driver is assigned to vehicle
+	var assignedVehicleCount int
+	err = h.DB.QueryRow(`
+		SELECT COUNT(*) FROM vehicle_drivers vd
+		INNER JOIN drivers d ON vd.driver_id = d.id
+		WHERE d.user_id = $1 AND vd.vehicle_id = $2
+	`, req.DriverID, req.VehicleID).Scan(&assignedVehicleCount)
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to check driver assignment")
+	}
+
+	if assignedVehicleCount == 0 {
+		return nil, fmt.Errorf("driver not assigned to this vehicle")
+	}
+
+	// Generate trip code
+	tripCode := fmt.Sprintf("TRIP-%d", time.Now().Unix())
+
+	// Start transaction
+	tx, err := h.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("failed to start transaction")
+	}
+	defer tx.Rollback()
+
+	// Create trip
+	tripID := uuid.New()
+	query := `
+		INSERT INTO trips (id, trip_code, company_id, vehicle_id, driver_id,
+		                  origin_warehouse_id, destination_warehouse_id, status,
+		                  scheduled_start_time, scheduled_end_time, notes, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		RETURNING id, trip_code, created_at
+	`
+
+	var createdID uuid.UUID
+	var createdCode string
+	var createdAt time.Time
+	err = tx.QueryRow(query,
+		tripID, tripCode, companyID, req.VehicleID, req.DriverID,
+		req.OriginWarehouseID, req.DestinationWarehouseID, "scheduled",
+		scheduledStart, scheduledEnd, req.Notes,
+	).Scan(&createdID, &createdCode, &createdAt)
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to create trip: %w", err)
+	}
+
+	// Create cargo items
+	for _, item := range req.CargoItems {
+		cargoID := uuid.New()
+		_, err = tx.Exec(`
+			INSERT INTO trip_cargo (
+				id, trip_id, product_id, quantity, status, created_at, updated_at
+			) VALUES ($1, $2, $3, $4, 'planned', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, cargoID, createdID, item.ProductID, item.Quantity)
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to create cargo: %w", err)
+		}
+	}
+
+	// Update vehicle status
+	_, err = tx.Exec("UPDATE vehicles SET status = 'assigned' WHERE id = $1", req.VehicleID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update vehicle status: %w", err)
+	}
+
+	// Update driver status
+	_, err = tx.Exec("UPDATE drivers SET status = 'assigned' WHERE user_id = $1", req.DriverID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update driver status: %w", err)
+	}
+
+	// Commit transaction
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	// TODO: Create notification for driver (if notification handler exists)
+	// notificationHandler := NewNotificationHandler(h.DB)
+	// notificationHandler.CreateNotification(...)
+
+	// Return trip object
+	trip := &models.Trip{
+		ID:                     createdID,
+		TripCode:               createdCode,
+		VehicleID:              req.VehicleID,
+		DriverID:               req.DriverID,
+		OriginWarehouseID:      req.OriginWarehouseID,
+		DestinationWarehouseID: req.DestinationWarehouseID,
+		ScheduledStartTime:     &scheduledStart,
+		ScheduledEndTime:       &scheduledEnd,
+		Status:                 "scheduled",
+		CreatedAt:              createdAt,
+		UpdatedAt:              createdAt,
+	}
+
+	return trip, nil
 }

@@ -44,6 +44,30 @@ func (h *UserHandler) CreateUserWithQuota(quotaService *services.QuotaService) g
 			return
 		}
 
+		// ⭐ Validate warehouse_id for manager and warehouse_manager roles
+		if req.Role == "manager" || req.Role == "warehouse_manager" {
+			if req.WarehouseID == nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "warehouse_id is required for manager and warehouse_manager roles"})
+				return
+			}
+			
+			// Verify warehouse exists and belongs to the same company
+			var warehouseCompanyID uuid.UUID
+			err := h.DB.QueryRow(`
+				SELECT company_id FROM warehouses WHERE id = $1
+			`, req.WarehouseID).Scan(&warehouseCompanyID)
+			
+			if err != nil {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Warehouse not found"})
+				return
+			}
+			
+			if warehouseCompanyID != *userCompanyID {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Warehouse does not belong to your company"})
+				return
+			}
+		}
+
 		// Hash password
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
@@ -169,6 +193,13 @@ func (h *UserHandler) CreateUserWithQuota(quotaService *services.QuotaService) g
 		committed = true  // Prevent defer rollback
 		fmt.Printf("✅ [CreateUser] COMMIT SUCCESSFUL\n")
 
+		// 🔥 INVALIDATE CACHE after successful user creation for realtime updates
+		if err := quotaService.InvalidateCache(*userCompanyID); err != nil {
+			fmt.Printf("⚠️ [CreateUser] Failed to invalidate cache: %v\n", err)
+		} else {
+			fmt.Printf("🧹 [CreateUser] Cache invalidated for company %s\n", *userCompanyID)
+		}
+
 		// POST-COMMIT VERIFICATION: Check if quota was actually updated
 		time.Sleep(100 * time.Millisecond)  // Wait for commit to propagate
 		var verifyQuotaCount int
@@ -240,6 +271,15 @@ func (h *UserHandler) DeleteUserWithQuota(quotaService *services.QuotaService) g
 		if err = tx.Commit(); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit"})
 			return
+		}
+
+		// 🔥 INVALIDATE CACHE after successful user deletion for realtime updates
+		if userCompanyID != nil {
+			if err := quotaService.InvalidateCache(*userCompanyID); err != nil {
+				fmt.Printf("⚠️ [DeleteUser] Failed to invalidate cache: %v\n", err)
+			} else {
+				fmt.Printf("🧹 [DeleteUser] Cache invalidated for company %s\n", *userCompanyID)
+			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{"message": "User deleted successfully"})

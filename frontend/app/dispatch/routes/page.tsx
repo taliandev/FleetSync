@@ -88,7 +88,7 @@ export default function RoutesPage() {
             <span className="text-black dark:text-white font-medium">Làm mới</span>
           </button>
           <button
-            onClick={() => router.push('/manager/routes/create')}
+            onClick={() => router.push('/dispatch/routes/create')}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
@@ -128,7 +128,7 @@ export default function RoutesPage() {
           </p>
           {!searchQuery && (
             <button
-              onClick={() => router.push('/manager/routes/create')}
+              onClick={() => router.push('/dispatch/routes/create')}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition inline-flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
@@ -206,14 +206,14 @@ export default function RoutesPage() {
                   {/* Mobile: Always visible, Desktop: Show on hover */}
                   <div className="flex sm:hidden items-center gap-2">
                     <button
-                      onClick={() => router.push(`/manager/routes/${route.id}`)}
+                      onClick={() => router.push(`/dispatch/routes/${route.id}`)}
                       className="flex-1 px-3 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center justify-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       Chi tiết
                     </button>
                     <button
-                      onClick={() => router.push(`/manager/routes/${route.id}/optimize`)}
+                      onClick={() => router.push(`/dispatch/routes/${route.id}/optimize`)}
                       className="flex-1 px-3 py-2 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white rounded-lg transition text-xs font-bold flex items-center justify-center gap-1 shadow-md"
                     >
                       <Zap className="w-3.5 h-3.5" />
@@ -224,21 +224,21 @@ export default function RoutesPage() {
                   {/* Desktop: Show on hover */}
                   <div className="hidden sm:flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
-                      onClick={() => router.push(`/manager/routes/${route.id}`)}
+                      onClick={() => router.push(`/dispatch/routes/${route.id}`)}
                       className="p-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition"
                       title="Xem chi tiết"
                     >
                       <Eye className="w-4 h-4 text-gray-600 dark:text-gray-400" />
                     </button>
                     <button
-                      onClick={() => router.push(`/manager/routes/${route.id}/optimize`)}
+                      onClick={() => router.push(`/dispatch/routes/${route.id}/optimize`)}
                       className="p-2 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 rounded-lg transition shadow-md"
                       title="Tối ưu hóa"
                     >
                       <Zap className="w-4 h-4 text-white" />
                     </button>
                     <button
-                      onClick={() => router.push(`/manager/routes/${route.id}/edit`)}
+                      onClick={() => router.push(`/dispatch/routes/${route.id}/edit`)}
                       className="p-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition"
                       title="Chỉnh sửa"
                     >
